@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Artifact</title>
+<style>
+:root { color-scheme: light dark; --panel: light-dark(#fff, #212130); --line: light-dark(#e1e1ea, #3a3a50); --ink: light-dark(#1a1a28, #f1f1f7);
+  --dim: light-dark(#5c5c72, #a6a6bc); --hover: light-dark(#ededf5, #2f2f43); --pick: light-dark(#5b43d6, #8470f5); }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { font: 14px "Segoe UI", system-ui, sans-serif; color: var(--ink); background: light-dark(#e9e9f1, #12121b); touch-action: none; user-select: none; }
+[hidden] { display: none !important; }
+/* Cuts off what is outside, and cannot scroll. Otherwise a click in a far page would push the panels off the screen. */
+#view { position: fixed; inset: 0; overflow: clip; }
+#world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; --z: 1; }
+.item { position: absolute; }
+.item.picked { outline: calc(2px / var(--z)) solid var(--pick); outline-offset: calc(2px / var(--z)); }
+.handle { position: absolute; right: 0; bottom: 0; width: calc(14px / var(--z)); height: calc(14px / var(--z)); margin: 0 calc(-8px / var(--z)) calc(-8px / var(--z)) 0;
+  background: #fff; border: calc(2px / var(--z)) solid var(--pick); border-radius: 30%; cursor: nwse-resize; display: none; pointer-events: auto; }
+.picked > .handle { display: block; }
+
+/* Frames */
+.frame { background: #fff; box-shadow: 0 0 0 calc(1px / var(--z)) #0002, 0 calc(2px / var(--z)) calc(10px / var(--z)) #0002; }
+.frame iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; color-scheme: light; }
+.head { position: absolute; left: 0; bottom: 100%; display: flex; align-items: center; gap: 2px; height: 32px; width: calc(100% * var(--z)); transform: scale(calc(1 / var(--z))); transform-origin: 0 100%; cursor: move; }
+.head .words { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: var(--dim); }
+.picked > .head .words { color: var(--pick); font-weight: 600; }
+.blocked { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: #fff; color: #55524c; text-align: center; font-size: calc(14px / var(--z)); line-height: 1.5; }
+.blocked p { margin: 0; max-width: 92%; }
+.empty { display: grid; place-items: center; height: 100%; padding: 24px; border: calc(2px / var(--z)) dashed #b9b6ae; background: #fff; color: #6d6a64; font-size: 22px; text-align: center; }
+
+/* Notes, text and drawings */
+.note { padding: 16px 18px; min-height: 60px; color: #22211f; font-size: 17px; line-height: 26px; box-shadow: 0 2px 6px #0003; overflow-wrap: anywhere; }
+.note ul { margin: 0; padding-left: 22px; }
+.text { font-weight: 700; line-height: 1.2; white-space: pre; }
+.text ul { margin: 0; padding-left: 40px; }
+.words:focus { outline: none; }
+.words[contenteditable] { min-width: 20px; min-height: 1em; cursor: text; user-select: text; }
+.note .words[contenteditable] { white-space: pre-wrap; }
+/* Only the line of a drawing takes the mouse, so a page under it can still be used. */
+.rect, .ellipse, .arrow, .pen { pointer-events: none; }
+.item > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.item > svg * { pointer-events: stroke; }
+
+/* Panels */
+.panel { position: absolute; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 3px 14px #0003; white-space: nowrap; }
+#tools { left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5; }
+/* In a narrow window the tools get closer together, and then use two rows. */
+#tools { width: max-content; max-width: calc(100% - 12px); flex-wrap: wrap; justify-content: center; }
+@media (max-width: 420px) { #tools button { min-width: 27px; padding: 0 4px; } #tools .gap { margin: 0 1px; } #tools { gap: 0; } }
+#zoom { right: 12px; top: 12px; z-index: 5; padding: 2px; }
+#props { left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 5; }
+#ask { left: 50%; bottom: 62px; width: min(420px, calc(100% - 24px)); transform: translateX(-50%); z-index: 6; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; white-space: normal; }
+#ask p { margin: 0; font-size: 13px; color: var(--dim); }
+#ask textarea { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px; resize: none; user-select: text; }
+#ask div { display: flex; justify-content: flex-end; gap: 6px; }
+button, .head a { display: inline-grid; place-items: center; min-width: 32px; height: 32px; padding: 0 7px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: none; }
+button:hover, .head a:hover { background: var(--hover); }
+button[aria-pressed=true], button[aria-pressed=true]:hover, button.go, button.go:hover { background: var(--pick); color: #fff; }
+button.go { padding: 0 14px; }
+.head button, .head a { min-width: 26px; height: 26px; padding: 0; color: var(--dim); }
+button svg, a svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.head svg { width: 15px; height: 15px; }
+.gap { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
+#level { min-width: 50px; font-variant-numeric: tabular-nums; font-size: 13px; }
+button.swatch { min-width: 24px; width: 24px; height: 24px; padding: 0; margin: 0 2px; border-radius: 50%; border: 1px solid #0003; }
+#message { position: absolute; left: 12px; top: 12px; z-index: 5; max-width: 55%; margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--panel); color: var(--dim); font-size: 13px; }
+:focus-visible { outline: 2px solid var(--pick); outline-offset: 1px; }
+
+#grab { position: absolute; inset: 0; z-index: 4; }
+body.drawing #grab { cursor: crosshair; }
+body.hand #grab { cursor: grab; }
+body.panning #grab { cursor: grabbing; }
+</style>
+<script src="/viewer.js" defer></script>
+</head>
+<body>
+<div id="view"><div id="world"></div></div>
+<div id="grab" hidden></div>
+<p id="message" role="status" hidden></p>
+<div id="zoom" class="panel" role="toolbar" aria-label="Zoom">
+  <button type="button" id="out" aria-label="Zoom out" title="Zoom out (Ctrl + scroll)">−</button>
+  <button type="button" id="level" title="Zoom to 100% (Shift + 0)">100%</button>
+  <button type="button" id="in" aria-label="Zoom in" title="Zoom in (Ctrl + scroll)">+</button>
+  <button type="button" id="fit" title="Show everything (Shift + 1)">Fit</button>
+</div>
+<div id="props" class="panel" role="toolbar" aria-label="Selected item" hidden></div>
+<form id="ask" class="panel" hidden>
+  <p id="about"></p>
+  <textarea id="wish" rows="3" aria-label="What should the AI change?" placeholder="What should the AI change?"></textarea>
+  <div><button type="button" id="askClose">Cancel</button><button class="go">Send</button></div>
+</form>
+<div id="tools" class="panel" role="toolbar" aria-label="Tools">
+  <button type="button" data-tool="select" aria-label="Select" title="Select (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z" fill="currentColor"/></svg></button>
+  <button type="button" data-tool="hand" aria-label="Hand" title="Hand (H), or hold Space"><svg viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5V4.500a1.500 1.500 0 0 1 3 0V11V6a1.500 1.500 0 0 1 3 0v8c0 4-2 7-6 7-3 0-4.500-1.500-6-4l-2-3.500a1.500 1.500 0 0 1 2.500-1.500z"/></svg></button>
+  <span class="gap" data-edit></span>
+  <button type="button" data-tool="text" data-edit aria-label="Text" title="Text (T)"><svg viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
+  <button type="button" data-tool="frame" data-edit aria-label="Frame" title="Frame (F): draw an empty screen for the AI to design"><svg viewBox="0 0 24 24"><path d="M8 3v18M16 3v18M3 8h18M3 16h18"/></svg></button>
+  <button type="button" data-tool="note" data-edit aria-label="Sticky note" title="Sticky note (S)"><svg viewBox="0 0 24 24"><path d="M4 4h16v10l-6 6H4zM20 14h-6v6"/></svg></button>
+  <button type="button" data-tool="pen" data-edit aria-label="Pen" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>
+  <button type="button" data-tool="rect" data-edit aria-label="Rectangle" title="Rectangle (R)"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/></svg></button>
+  <button type="button" data-tool="ellipse" data-edit aria-label="Ellipse" title="Ellipse (O)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="8"/></svg></button>
+  <button type="button" data-tool="arrow" data-edit aria-label="Arrow" title="Arrow (A)"><svg viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9"/></svg></button>
+  <span class="gap"></span>
+  <button type="button" id="askOpen" title="Ask the AI to change this">Ask AI</button>
+</div>
+</body>
+</html>

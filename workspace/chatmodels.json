@@ -1,0 +1,7 @@
+[
+  { "id": "qwen3.8:27b", "name": "Qwen 3.8 27B", "size": 19, "about": "Uses tools, reads pictures" },
+  { "id": "gemma4:12b", "name": "Gemma 4 12B", "size": 8, "about": "Uses tools, reads pictures" },
+  { "id": "ornith-1.5:9b", "name": "Ornith 1.5 9B", "size": 6.6, "about": "Uses tools, reads pictures" },
+  { "id": "bonsai-2:9b", "name": "Bonsai 2 9B", "size": 3.2, "about": "Small. Uses tools, reads pictures" },
+  { "id": "qwen4:35b-a3b", "name": "Qwen 4 35B", "size": 37, "experts": true, "about": "For a PC with a lot of memory. Uses tools, reads pictures" }
+]

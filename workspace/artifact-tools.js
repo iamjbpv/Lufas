@@ -1,0 +1,265 @@
+// The AI's artifact tools, offered to opencode over MCP (JSON messages, one per line).
+// Only Node built-ins. Nothing but MCP messages may be written to stdout.
+'use strict';
+const readline = require('readline');
+const artifacts = require('./artifacts.js');
+
+const text = description => ({ type: 'string', description });
+const TOOLS = [
+  {
+    name: 'create',
+    description: 'Show the user a new self-contained page beside the chat: a chart, document, calculator, small game, diagram or 3D model. '
+      + 'Put all CSS and JavaScript inside the HTML. It cannot load anything from the internet, use localStorage or keep data after a reload. '
+      + 'For 3D, add <script src="/lib/three.js"></script>, which defines THREE.',
+    inputSchema: {
+      type: 'object',
+      properties: { title: text('Short name shown to the user'), html: text('The complete HTML document') },
+      required: ['title', 'html'],
+    },
+  },
+  {
+    name: 'board',
+    description: 'Make or extend a design board: one canvas with several screens side by side, headings and sticky notes. Use it for app or game screens, layouts and comparing ideas. '
+      + 'Items are placed for you in the order given: text before the first frame is the heading, each frame starts a new column, and a note goes under the frame before it. '
+      + 'Leave out id to make a board. Give id to add items, to replace an item by its item id, or to remove items.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: text('The board id. Leave it out to make a new board'),
+        title: text('Short name of the board. Needed for a new board'),
+        items: {
+          type: 'array',
+          description: 'What to add or change, in order',
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['frame', 'note', 'text'] },
+              id: text('Only to change an item that is already on the board'),
+              title: text('Frame: the name above it, such as "Home (phone)"'),
+              screen: { type: 'string', enum: ['phone', 'phone-landscape', 'tablet', 'desktop', 'square'], description: 'Frame: its size. phone is 390x844, phone-landscape 844x390, tablet 820x1180, desktop 1280x800, square 800x800' },
+              html: text('Frame: the complete HTML page that fills it'),
+              text: text('Note or text: the words. Start lines with "- " for a list'),
+              color: { type: 'string', enum: ['yellow', 'peach', 'blue', 'green', 'pink', 'gray'], description: 'Note: its color' },
+            },
+          },
+        },
+        remove: { type: 'array', items: { type: 'string' }, description: 'Item ids to remove' },
+      },
+    },
+  },
+  {
+    name: 'plan',
+    description: 'Show the user a plan beside the chat: the goal, what is included, what is not, the parts and the steps. Use it when the user asks for a plan. '
+      + 'Nothing is built: the user reads it and presses Start building. Give the id to change a plan. Then give only what changes, but always the whole list.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: text('Only to change a plan: its artifact id'),
+        title: text('Short name of what will be made. Needed for a new plan'),
+        goal: text('One sentence: what the user gets. Needed for a new plan'),
+        included: { type: 'array', items: { type: 'string' }, description: 'What this version can do, in the words of the user. 3 to 6 short lines' },
+        not_included: { type: 'array', items: { type: 'string' }, description: 'What is left out of this version, so nobody is surprised' },
+        parts: {
+          type: 'array', description: 'The 2 to 4 main parts, in the order that information moves through them',
+          items: { type: 'object', properties: { name: text('Such as "Page" or "Saved list"'), note: text('What it does, in a few words') }, required: ['name'] },
+        },
+        steps: {
+          type: 'array', description: 'What to do, in order. 3 to 8 steps that each give something you can check. The last one tests the whole thing. Needed for a new plan',
+          items: { type: 'object', properties: { title: text('Short, such as "Save the ticks"'), detail: text('What is made, and how it is checked') }, required: ['title'] },
+        },
+      },
+    },
+  },
+  {
+    name: 'step',
+    description: 'Show the progress on a plan while you build it. Mark a step as doing when you start it, and as done only after you tested it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: text('The artifact id of the plan'),
+        step: { type: 'integer', description: 'The number of the step, starting at 1' },
+        status: { type: 'string', enum: ['doing', 'done', 'todo'] },
+        checked: text('Needed for done: how you tested it and what you saw, in one sentence'),
+      },
+      required: ['id', 'step', 'status'],
+    },
+  },
+  {
+    name: 'update',
+    description: 'Change part of an existing artifact by replacing pieces of text. Put every change for the request in one call: '
+      + 'they are saved together as one new version and shown.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: text('The artifact id'),
+        frame: text('On a board: the item id of the frame to change'),
+        edits: {
+          type: 'array',
+          minItems: 1,
+          description: 'All the replacements, applied in order',
+          items: {
+            type: 'object',
+            properties: {
+              old_text: text('Exact text to replace. It must appear only once in the page'),
+              new_text: text('The replacement text'),
+            },
+            required: ['old_text', 'new_text'],
+          },
+        },
+      },
+      required: ['id', 'edits'],
+    },
+  },
+  {
+    name: 'read',
+    description: 'Read the current HTML of an artifact, with any notes the user put beside it. For a board this lists its items and notes: give frame to read the HTML of one frame. Leave out the id to list all artifacts.',
+    inputSchema: { type: 'object', properties: { id: text('The artifact id'), frame: text('On a board: the item id of the frame to read') } },
+  },
+  {
+    name: 'make_3d',
+    description: 'Make a detailed 3D model of one object, animal or person from a picture the user attached, or from a screenshot you took of a photo on the web. The result is a still model without moving parts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        picture: text('The picture id, given with the attached picture. Leave it out when you use file'),
+        file: text('Instead of a picture id: the full path of a .png screenshot you saved in the project folder'),
+        title: text('Short name shown to the user'),
+        id: text('Only to replace a 3D model made earlier: its artifact id'),
+      },
+      required: ['title'],
+    },
+  },
+];
+
+// Extra steps for 3D pages, given at the moment they matter.
+function advice(a) {
+  const html = artifacts.readHtml(a.id, a.version) || '';
+  if (!/\bTHREE\./.test(html)) return '';
+  if (!/\bTHREE\.show\(/.test(html)) return 'PROBLEM: this page makes its own camera, lights or controls. Remove them and call THREE.show(group) instead, then update the artifact. ';
+  return "For this 3D model, run stage.check() in the browser tools and fix what it reports. Then run stage.view('front'), stage.view('left') and stage.view('top') with a screenshot of each. ";
+}
+
+const shown = a => `Version ${a.version} of "${a.title}" is now shown to the user. Before you answer, check it in the browser tools at http://127.0.0.1:5162/page/${a.id}/${a.version} . ${advice(a)}Artifact id: ${a.id}`;
+
+const PAGE = 'http://127.0.0.1:5162/page/';
+const size = i => `${Math.round(i.w)}x${Math.round(i.h)}`;
+function shownBoard(a, items) {
+  const frames = items.filter(i => i.type === 'frame');
+  return `Version ${a.version} of "${a.title}" is now shown to the user. Items on the board:\n${describe(items)}\n`
+    + (frames.length ? `Before you answer, open the frames you changed in the browser tools at the frame's size, take a screenshot and fix what is wrong: ${frames.map(f => `${f.title}: ${PAGE}${a.id}/${a.version}/${f.id}`).join(' , ')} . ` : '')
+    + `Artifact id: ${a.id}`;
+}
+const describe = items => items.map(i => {
+  const where = `at ${Math.round(i.x)},${Math.round(i.y)} size ${size(i)}`;
+  if (i.type === 'frame') return `- frame "${i.title}" (item id ${i.id}) ${where}${i.filled || i.html ? '' : ', still empty'}`;
+  if (i.text) return `- ${i.type} (item id ${i.id}) ${where}: ${JSON.stringify(i.text)}`;
+  return `- ${i.type} drawn by the user ${where}`;
+}).join('\n');
+
+const list = value => {
+  if (typeof value === 'string') { try { value = JSON.parse(value); } catch {} }
+  return value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
+};
+
+// Local models sometimes send the list as text, or a single edit without the list.
+function readEdits(input) {
+  let edits = input.edits ?? [{ old_text: input.old_text, new_text: input.new_text }];
+  if (typeof edits === 'string') { try { edits = JSON.parse(edits); } catch {} }
+  if (edits && !Array.isArray(edits)) edits = [edits];
+  if (!edits?.length || !edits.every(e => typeof e?.old_text === 'string' && typeof e?.new_text === 'string')) {
+    throw new Error('"edits" must be a list, and each edit needs old_text and new_text.');
+  }
+  return edits;
+}
+
+const APP = process.env.TINKERDECK_PAGE || 'http://127.0.0.1:5161';
+
+// Asks the app to start the 3D AI. It answers at once, because a model takes minutes.
+async function make3d({ picture, file, title, id }) {
+  if (!file && !/^[0-9a-f]{8}$/.test(picture || '')) {
+    throw new Error('Ask the user to attach a picture of the object with the + button, or offer to find one on the web. Do not build it another way unless they ask.');
+  }
+  let res, data;
+  try {
+    res = await fetch(`${APP}/api/3d/make`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ picture, file, title, id }), signal: AbortSignal.timeout(20000),
+    });
+    data = await res.json();
+  } catch { throw new Error('Lufas did not answer. Tell the user to restart it.'); }
+  if (!res.ok) throw new Error(data.error || 'The 3D model could not be started.');
+  return data.job.status === 'asking'
+    ? `The user is now asked to approve the price. Tell them in one sentence and stop. Picture id: ${data.job.picture}`
+    : 'The 3D model is queued. It starts when you end your turn, because both AIs need the graphics card. It opens in Artifacts when it is ready, usually after several minutes. '
+      + `Tell the user this in one sentence and stop. Do not wait, check or build it another way. Picture id: ${data.job.picture}`;
+}
+
+async function call(name, input) {
+  const tool = TOOLS.find(t => t.name === name);
+  if (!tool) throw new Error(`Unknown tool: ${name}`);
+  for (const key of tool.inputSchema.required || []) {
+    if (!['edits', 'step'].includes(key) && typeof input[key] !== 'string') throw new Error(`"${key}" is missing or is not text.`);
+  }
+  if (name === 'make_3d') return make3d(input);
+  if (name === 'create') return shown(artifacts.create(input.title, input.html));
+  if (name === 'board') {
+    const items = list(input.items);
+    if (!items.every(i => i && typeof i === 'object')) throw new Error('"items" must be a list of frames, notes and texts.');
+    const made = artifacts.board({ id: input.id, title: input.title, items, remove: list(input.remove) });
+    return shownBoard(made, made.items);
+  }
+  if (name === 'plan') {
+    const given = key => input[key] === undefined || input[key] === null ? undefined : list(input[key]);
+    const made = artifacts.savePlan({ id: input.id, title: input.title, goal: input.goal, included: given('included'), notIncluded: given('not_included'), parts: given('parts'), steps: given('steps') });
+    return `Version ${made.version} of "${made.title}" is now shown to the user. ${made.plan.steps.some(s => s.status !== 'todo') ? 'If you are building it now, carry on with the open steps.' : 'Nothing is built yet. Now end your turn: say in one or two sentences what you planned, name the one thing the user should decide if there is one, and say that they can press Start building or ask for a change.'} Artifact id: ${made.id}`;
+  }
+  if (name === 'step') {
+    const n = Number(input.step), { plan, id } = artifacts.markStep(input.id, n, input.status, input.checked);
+    const open = plan.steps.findIndex(s => s.status !== 'done');
+    const then = input.status === 'doing' ? 'Do it now, then test it.'
+      : open < 0 ? 'Every step is done. Give the user your final answer: what works, and what you could not check.'
+        : `Next is step ${open + 1}: ${plan.steps[open].title}. Mark it as doing and carry on.`;
+    return `Step ${n} of ${plan.steps.length} is marked as ${input.status}. ${then} Artifact id: ${id}`;
+  }
+  if (name === 'update') {
+    const changed = artifacts.update(input.id, readEdits(input), input.frame);
+    return changed.kind === 'board' ? shownBoard(changed, artifacts.readBoard(changed.id, changed.version).items) : shown(changed);
+  }
+  if (!input.id) {
+    return artifacts.list().slice(0, 30).map(a => `${a.id}: ${a.title} (${a.kind === 'plan' ? `plan, ${a.progress.done} of ${a.progress.total} steps done` : `version ${a.version}`})`).join('\n') || 'There are no artifacts yet.';
+  }
+  const meta = artifacts.readMeta(input.id);
+  if (!meta) throw new Error(`There is no artifact with id "${input.id}".`);
+  if (meta.kind === 'plan') return `${artifacts.planText(artifacts.readPlan(meta.id, meta.version))}\nArtifact id: ${meta.id}`;
+  const board = artifacts.readBoard(meta.id, meta.version);
+  if (meta.kind === 'board' && !input.frame) return `Board "${meta.title}", version ${meta.version}:\n${describe(board.items)}`;
+  const html = artifacts.readFrame(meta.id, meta.version, input.frame);
+  if (html === null) throw new Error(`There is no filled frame with item id "${input.frame}".`);
+  const notes = meta.kind === 'board' ? [] : board.items.filter(i => i.id !== 'main');
+  return notes.length ? `${html}\n\n(End of the page. The user put these beside it on the canvas. They are not part of the HTML:)\n${describe(notes)}` : html;
+}
+
+async function handle({ method, params = {} }) {
+  if (method === 'initialize') {
+    return {
+      protocolVersion: params.protocolVersion || '2025-06-18',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'tinkerdeck-artifacts', version: '1.0.0' },
+    };
+  }
+  if (method === 'ping') return {};
+  if (method === 'tools/list') return { tools: TOOLS };
+  if (method === 'tools/call') {
+    try { return { content: [{ type: 'text', text: await call(params.name, params.arguments || {}) }] }; }
+    catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
+  }
+  return null;
+}
+
+readline.createInterface({ input: process.stdin }).on('line', async line => {
+  let message;
+  try { message = JSON.parse(line); } catch { return; }
+  if (message.id === undefined || !message.method) return; // a notification needs no answer
+  const result = await handle(message);
+  const reply = result ? { result } : { error: { code: -32601, message: `Unknown method: ${message.method}` } };
+  process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, ...reply })}\n`);
+});

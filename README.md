@@ -1,0 +1,153 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" alt="Lufas" width="330">
+  </picture>
+</p>
+
+<p align="center"><b>From idea to application.</b></p>
+
+Lufas is a free AI agent for Windows that builds things with you. Ask for an app, a game, a design or a plan, and watch it appear beside the chat. The AI runs on your own graphics card, so you need no account and pay nothing per message.
+
+> **Early beta.** Expect rough edges. So far it has only been used on one PC.
+
+<!-- Add a screenshot or a 20-second video here. -->
+
+## What it does
+
+- **Builds and edits real projects.** The AI reads your files, writes code, runs commands and fixes its mistakes.
+- **Artifacts.** Plans, designs, charts, small games and 3D scenes open beside the chat. Move around, zoom, leave notes, go back to older versions, view the code or download them. Each chat shows only its own artifacts. **Your library** lists all of them and takes you to the chat that made one.
+- **Plan first.** Switch it on, and the AI writes a plan instead of building. It cannot change files or run commands until you press **Start building**. Then each step is ticked after the AI has tested it.
+- **Optional 3D AI.** Turn a picture into a detailed 3D model. It is off until you choose one: see [3D models](#3d-models).
+- **A browser you share with the AI.** Ask it to open a page, then click or type in it yourself. What the AI looks up on its own stays in the background, and **Show AI's pages** brings it up.
+- **Running App.** The apps the AI starts open in their own tab. See if an app is running, read its messages and errors, restart or stop it, and press **Ask AI to fix it** when something breaks.
+- **Each chat has its own tabs.** You see only the apps and pages that belong to the open chat, by name.
+- **Send while it works.** You can write to the AI while it is busy. It reads your message after its current step.
+- **Dark and light.** Switch at the bottom of the chat list, or choose Auto to follow Windows.
+- **Files and pictures.** Add them with the + button, or drop or paste them. Large files are copied into an `attachments` folder in your project.
+- **Several chats.** Keep separate sessions for different projects, search them and pin the ones you use most.
+- **Your choice of model.** Switch between your Ollama models from a menu.
+- **A memory meter.** See how full a chat is before it runs out of room.
+
+## What you need
+
+| | Tested with |
+|---|---|
+| System | Windows 11 |
+| Graphics card | NVIDIA RTX 4070 Ti SUPER, 16 GB |
+| Memory | 32 GB |
+| Free space | About 25 GB for the default model |
+
+With this PC, the default model writes about 47 tokens a second. Smaller PCs need a smaller model: see [Use another model](#use-another-model).
+
+Install these first:
+
+- [Ollama](https://ollama.com/download), which runs the AI model
+- [Node.js](https://nodejs.org) 22 or newer
+- [Google Chrome](https://www.google.com/chrome/), used for the Browser tab
+
+## Install
+
+1. Get the files:
+
+   ```powershell
+   git clone https://github.com/YOUR-NAME/lufas.git
+   cd lufas
+   ```
+
+2. Run the installer. It checks what is missing, installs opencode and the browser tool, then asks before downloading the default model (about 24 GB):
+
+   ```powershell
+   .\install.cmd
+   ```
+
+3. Start Lufas:
+
+   ```powershell
+   .\start.cmd
+   ```
+
+Your browser opens `http://127.0.0.1:5161`. Keep the black window open while you work, and close it to stop.
+
+New projects go in a `Lufas` folder in your Windows user folder. To work on something else, press **+** in the message box and choose **Add folder**.
+
+## Try it
+
+- "Make a small space game I can play with the arrow keys."
+- "Design three phone screens for a coffee shop app."
+- "Write a plan for my game, with a timeline."
+- "Open my app in the browser and fix anything that looks broken."
+
+## 3D models
+
+The chat AI can build simple 3D models from code. For animals, people and other detailed objects, choose a 3D AI in the **3D** menu next to the AI menu. Then attach a picture and write "make this in 3D", or ask without one and choose **Find one on the web**. The finished model opens in Artifacts, where you can turn it, zoom and download the 3D file (GLB).
+
+| Choice | What you need | Cost |
+|---|---|---|
+| 3D: off | Nothing. This is the default | Free |
+| Hunyuan3D 2.0, on your PC | NVIDIA card with 16 GB, a 17.9 GB download and about 32 GB of free space | Free |
+| Tripo, online | Your own Tripo account and key | About $0.30 a model, paid to Tripo |
+
+- **Not proven yet:** making a model with Hunyuan3D or a real Tripo account has not been tried. So far only the app around them has been tested, with stand-ins.
+- **Licence:** the Hunyuan3D licence is not valid in the EU, the UK or South Korea, so Lufas does not offer the download there.
+- **Nothing downloads or is paid by itself.** You press Download, and Lufas asks before every Tripo model.
+- **The chat AI and the local 3D AI take turns** on the graphics card. A local chat AI cannot answer while a model is being made.
+- **The results are still models** without moving parts.
+- TripoSR and TRELLIS.2 are listed, but do not work yet.
+
+## Use another model
+
+Open the AI menu in the message box and press **Add a model…**
+
+- **On this PC** lists the models Ollama already has. Adding one downloads nothing.
+- **Download** suggests a model for your graphics card, and takes any other name from Ollama or Hugging Face.
+
+Lufas then picks a memory size and tests whether the model can read and change a file. One that cannot is offered as **Chat only**. Press **Remove** in the same window to take a model out again.
+
+The suggested models are in `workspace/chatmodels.json`.
+Qwen 4 is listed only on a PC that has Strata and its model files. The folders are set at the top of `workspace/strata.js`.
+
+Bigger models usually give better results. Small ones struggle with long tasks and detailed 3D.
+
+## Privacy and safety
+
+- **Local models keep your chats on your PC.** If you choose an online model, your messages go to that provider.
+- **Tripo gets your picture** only after you press Yes. Your Tripo key is stored encrypted for your Windows account, and the AI never sees it.
+- **The AI can use the internet** when it opens pages in the Browser tab.
+- **The AI can edit files in the folder you open without asking.** Use Git or keep a backup.
+- **It asks before running commands**, unless you turn on Auto. Auto still asks about risky ones, such as deleting or installing, and says why. When the AI wants to run a PowerShell script from your project folder, Auto reads the script first and uses the same rules on what is inside. It lets the AI tidy up temporary files and screenshots it made itself.
+- **It is meant for one person on one PC.** Its local connections have no password, so don't open them to your network or the internet.
+
+AI makes mistakes. Check its work before you rely on it.
+
+## Common problems
+
+| Problem | Try this |
+|---|---|
+| "Cannot connect to API" | Open Ollama, then send your message again |
+| Artifacts are white | Open Lufas in Chrome or Edge. The browser inside the Claude app blocks these pages |
+| The Browser tab is empty | Check that Google Chrome is installed, then restart Lufas |
+| "Lufas is not installed yet" | Run `install.cmd` |
+| Replies are very slow | Close games and other programs that use the graphics card, or use a smaller model |
+| "Another program is using the graphics card" | Close games and other AI programs, then make the 3D model again |
+| The page does not open | Make sure nothing else is using ports 5160 to 5163 |
+
+## Your data
+
+Chats, saved Artifacts and settings stay in the Lufas folder, in `.opencode-home`, `artifacts` and `workspace/folders.json`. Downloaded 3D AIs, attached pictures for them and your Tripo key are in `models3d`. Git ignores them, so they are not uploaded by accident.
+
+## Built with
+
+- [opencode](https://github.com/anomalyco/opencode), the agent (MIT)
+- [Ollama](https://ollama.com), which runs the models
+- [Playwright MCP](https://github.com/microsoft/playwright-mcp), browser control (Apache 2.0)
+- [three.js](https://threejs.org), 3D (MIT)
+- Optional, downloaded only if you ask: [Hunyuan3D 2.0](https://huggingface.co/tencent/Hunyuan3D-2) by Tencent, in a [Windows package](https://github.com/YanWenKun/Hunyuan3D-2-WinPortable) by YanWenKun
+
+AI models have their own licences. Check them before commercial use.
+
+Lufas is an independent project. It is not affiliated with or endorsed by OpenCode, Anthropic, Ollama or the model makers.
+
+## Licence
+
+Lufas is free to use, change and share under the [MIT licence](LICENSE). The included copy of three.js has [its own MIT licence](workspace/lib/three.LICENSE.txt).

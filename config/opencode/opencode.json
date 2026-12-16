@@ -1,0 +1,158 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "ollama/qwen3.6-agent",
+  "small_model": "ollama/qwen3.6-agent",
+  "enabled_providers": [
+    "ollama",
+    "strata",
+    "opencode"
+  ],
+  "share": "disabled",
+  "tool_output": {
+    "max_lines": 600,
+    "max_bytes": 16000
+  },
+  "provider": {
+    "ollama": {
+      "npm": "@ai-sdk/anthropic",
+      "name": "Ollama (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:11434/v1",
+        "apiKey": "ollama"
+      },
+      "models": {
+        "qwen3.6-agent": {
+          "name": "Qwen 3.6",
+          "attachment": true,
+          "reasoning": true,
+          "tool_call": true,
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 65536,
+            "output": 20480
+          }
+        }
+      }
+    },
+    "strata": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Strata (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:5290/v1",
+        "apiKey": "local"
+      },
+      "models": {
+        "qwen4-35b-a3b-gsq-rco-iq3_xxs-abliterated": {
+          "name": "Qwen 4 Uncensored (fastest)",
+          "attachment": true,
+          "reasoning": true,
+          "tool_call": true,
+          "interleaved": {
+            "field": "reasoning_content"
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 65536,
+            "output": 20480
+          }
+        }
+      }
+    },
+    "opencode": {
+      "whitelist": [
+        "deepseek-v4.1-flash-free",
+        "hy4-flash-free",
+        "mimo-v2.6-flash-free",
+        "muse-ember-1.1-free",
+        "subq-savant-1.4-free",
+        "flint-v1.1-free",
+        "big-pickle",
+        "iceman-free"
+      ]
+    }
+  },
+  "agent": {
+    "chat": {
+      "mode": "primary",
+      "description": "Only talks. For models that cannot use tools.",
+      "prompt": "You are Lufas, a helpful assistant on the user's own PC. Answer in plain words. You cannot open files, run commands, use the browser or build things in this chat. If the user asks for that, say so in one sentence, and tell them to choose another model in the AI menu.",
+      "permission": { "*": "deny" }
+    },
+    "title": {
+      "disable": true
+    },
+    "planner": {
+      "mode": "primary",
+      "description": "Makes a plan. Cannot change files, run commands or build.",
+      "prompt": "{file:./planner.md}",
+      "permission": {
+        "question": "allow",
+        "edit": "deny",
+        "bash": "deny",
+        "task": "deny",
+        "todowrite": "deny",
+        "artifact_create": "deny",
+        "artifact_board": "deny",
+        "artifact_update": "deny",
+        "artifact_step": "deny",
+        "artifact_make_3d": "deny"
+      }
+    }
+  },
+  "permission": {
+    "edit": "allow",
+    "bash": {
+      "*": "ask",
+      "*Stop-Process*": "deny",
+      "*Stop-Process *-Id *": "ask",
+      "*Stop-Process*-Name*": "deny",
+      "*Stop-Process*$_.Id*": "deny",
+      "spps*": "deny",
+      "kill *": "deny",
+      "*taskkill*node*": "deny",
+      "*pkill*": "deny",
+      "*killall*": "deny"
+    },
+    "external_directory": "ask"
+  },
+  "mcp": {
+    "browser": {
+      "type": "local",
+      "command": [
+        "node",
+        "{env:TINKERDECK_HOME}/browser-tool/node_modules/@playwright/mcp/cli.js",
+        "--cdp-endpoint",
+        "http://127.0.0.1:5163",
+        "--output-dir",
+        "{env:TINKERDECK_HOME}/browser-output"
+      ],
+      "enabled": true,
+      "timeout": 30000
+    },
+    "artifact": {
+      "type": "local",
+      "command": [
+        "node",
+        "{env:TINKERDECK_HOME}/workspace/artifact-tools.js"
+      ],
+      "enabled": true,
+      "timeout": 30000
+    }
+  }
+}

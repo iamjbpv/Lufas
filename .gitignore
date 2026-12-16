@@ -1,0 +1,20 @@
+# Chats, settings and saved work: private to each PC
+.opencode-home/
+artifacts/
+browser-output/
+apps/
+workspace/folders.json
+models3d/
+backups/
+
+# Downloaded by install.cmd
+node_modules/
+__pycache__/
+config/opencode/package.json
+config/opencode/package-lock.json
+config/opencode/bun.lock
+config/opencode/opencode.jsonc
+
+*.log
+.env*
+*.stackdump

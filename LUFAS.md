@@ -1,0 +1,215 @@
+# Lufas: brand and product brief
+
+Draft, 17 December 2026. The app has not been changed yet.
+
+Parts marked **(added)** were not in the original brief. They are suggestions to keep, change or remove.
+
+## 1. What Lufas is
+
+Lufas is an AI development workspace for Windows. You talk to an agent, and it plans, builds, shows and tests your project in one window.
+
+**Tagline:** From idea to application.
+
+**Lufas is not an AI model.** OpenCode provides the agent and its coding skills. Lufas provides the workspace, the identity and the experience around it.
+
+**One-line description (added):** Lufas is a free AI development workspace that takes you from idea to application, using OpenCode and the AI model you choose.
+
+### Who it is for (added)
+
+1. People with an idea who do not write code every day.
+2. Developers who want an agent, plans, previews and a browser in one place.
+3. People who want the AI to run on their own PC, without paying for each message.
+
+### What makes it different (added)
+
+- **Local first.** It works with models on your own graphics card. Online services are optional, and Lufas says when something leaves your PC.
+- **You see the work.** The plan, the result and the running app sit beside the chat.
+- **It tells you what is true.** Finished, suggested and unchecked work never look the same.
+- **You choose the model.**
+
+### Goal
+
+Go from a first idea to a working application without switching between separate tools.
+
+## 2. The workspace
+
+Chat stays on the left. The other three share the right side and follow the open chat.
+
+| Part | What it is for | Stage of the work | In the app today |
+|---|---|---|---|
+| **Chat** | Talk to the agent | All | Yes |
+| **Artifacts** | What the agent made: plans, documents, designs, diagrams, code, 3D | Idea, plan, make | Yes |
+| **Browser** | Research and using websites | Research, check | Yes |
+| **Running App** | Your app, live, with its errors and restart | Test | Yes |
+
+### One name for everything the agent makes
+
+Everything is an **Artifact**: a plan, a design, a chart, a page or a 3D model. Do not use "Blueprint" for anything.
+
+### How a plan works
+
+1. You describe an idea and switch on **Plan first**.
+2. The agent makes a plan, which opens in Artifacts: goal, what is included, what is not, parts and steps.
+3. You ask for changes, or press **Start building**. Nothing is built before that.
+4. Each step is ticked only after it is done and checked.
+5. The plan stays in Your library with its ticks, so you can continue later.
+
+OpenCode has its own "plan" agent, but our settings allow file edits everywhere, which also unlocked that agent. Lufas uses its own "planner" agent (in `opencode.json`), where changing files, running commands and making other artifacts are blocked.
+
+### Keeping the project in mind (added)
+
+- A plan is saved with the other artifacts. The agent can list and read it in any chat.
+- Project rules go in `AGENTS.md`, which OpenCode already reads.
+- The memory meter shows how full a chat is. Lufas warns before it is full.
+
+## 3. What OpenCode does and what Lufas adds
+
+| OpenCode | Lufas |
+|---|---|
+| The agent and its tools | The window, the identity and the words |
+| Reading, writing and running code | Plans with steps, and Start building |
+| Chats and their history | Artifacts with versions, notes and downloads |
+| Permission rules | Clear permission questions |
+| Sub-agents, shortening long chats | Shared browser and Running App |
+| Connecting to models | Model menu, 3D models, memory meter |
+
+Rule: check whether OpenCode can already do something before building it.
+
+## 4. Telling the truth
+
+| State | Meaning | How it looks |
+|---|---|---|
+| **Proposed** | Suggested, nothing has happened | Dashed outline |
+| **Working** | Happening now | Violet dot |
+| **Needs you** | Waiting for your answer | Amber |
+| **Done** | It happened, and the tool confirmed it | Green tick |
+| **Not checked** | Made, but not tested | Hollow circle, in words too |
+| **Failed** | It did not work | Red, with the reason |
+
+- Never say a command, file change, test or deployment worked unless the result shows it did.
+- Take "Done" from the tool's real result, not from the AI's sentence. **(added)**
+- End each piece of work with a short record: what changed, what was tested, what was not. **(added)**
+- Never use colour alone. Each state also has a word or a shape. **(added)**
+
+## 5. Personality and words
+
+Intelligent, practical, calm, conversational and capable.
+
+| Say | Instead of |
+|---|---|
+| "The app is running. I tested saving, but not on a phone." | "Your amazing app is ready!" |
+| "The test failed. The port is already in use." | "Oops! Something went wrong." |
+| "Let Lufas delete this file?" | "The AI wants to run a command" |
+| "I have not built anything yet." | Leaving people to guess |
+
+- Short sentences and plain words. Explain a technical word the first time. **(added)**
+- No exclamation marks, emoji or praise for the user's idea. **(added)**
+- The agent says "I" in chat and is called "Lufas" in buttons and questions. If asked which AI it is, it gives the real model name. **(added)**
+
+## 6. Look
+
+Every screen comes in dark and light, with violet and indigo accents. A small switch at the bottom of the chat list has **Dark**, **Light** and **Auto** (follows Windows). The mascot looks the same in both.
+
+### Logo
+
+An L with the mascot's wing in its corner. The L is for Lufas and the workspace. The wing is the idea taking off.
+
+- Two flat shapes, with no gradient, glow, spark or robot.
+- The wing is a soft red: `#E5566D` on dark, `#C4314B` on light. The L is white on dark and ink (`#1A1A28`) on light.
+- The app icon is a violet tile with a white L and a pale red wing (`#FFB3C0`).
+- Keep clear space around it as wide as the L's tall side.
+- At 16 px, use the symbol without the name.
+- Write the name "Lufas", with only the L as a capital.
+
+### Mascot
+
+A winged human figure with bright yellow hair and red glasses on a blank face: no eyes, nose or mouth. It wears dark clothes with a red collar, and has dark wings.
+
+**Style:** minimalist, flat and faceless. A close-up portrait on plain deep red, made of a few solid shapes. No hair streaks, cloth folds, feather lines, highlights, outlines or gradients.
+
+**Colours:**
+
+| Part | Colour |
+|---|---|
+| Hair | `#F8DD3D` |
+| Hair behind the neck | `#DC4840` |
+| Glasses and collar | `#CF1B38` |
+| Face | `#FDF3E4` |
+| Neck and shadow under the hair | `#F0917A` |
+| Wings and clothes | `#2A1420` |
+| Background | `#8F0F28` |
+
+It is an original character. Do not copy or trace one from an anime, game or film, because Lufas will be public.
+
+How to use it **(added)**:
+
+- **Wings open:** building, and the normal picture. **Wings folded:** waiting for you.
+- Its wing is the wing in the logo.
+- These colours belong to the mascot only. Apart from the wing in the logo, the app stays violet and indigo, because red means "failed" there.
+- Use it on the start screen, empty screens, the README and release pictures. Keep it out of the chat and the toolbars.
+- The L is the logo and the app icon. The mascot never replaces it.
+
+### Colours (added)
+
+| Use | Dark | Light |
+|---|---|---|
+| Background | `#0E0E16` | `#F4F4F8` |
+| Panels | `#161621` | `#FFFFFF` |
+| Lines | `#2B2B3D` | `#E1E1EA` |
+| Text | `#F1F1F7` | `#1A1A28` |
+| Quiet text | `#A6A6BC` | `#5C5C72` |
+| Violet, main buttons | `#6D55E8` | `#5B43D6` |
+| Violet, small marks | `#A99BFF` | `#5B43D6` |
+| Indigo, links | `#8FA2FF` | `#3D4FC4` |
+| Done | `#6FD0A0` | `#1F7A4D` |
+| Needs you | `#F0BC5E` | `#8A5A00` |
+| Failed | `#FF8F8F` | `#B3261E` |
+
+Violet means "main action" or "working now". Everything else stays neutral.
+
+### Type and space (added)
+
+- Segoe UI, which Windows already has. Consolas for code and file names.
+- Chat text 15 px. Labels never below 12 px.
+- One main button in each area. Space first, boxes only when needed.
+
+### Its own product
+
+Claude inspires the simple conversation, and nothing else is copied: not its logo, mascot, colours, fonts, wording or layouts. The path from plan to Running App on the right side is what makes Lufas recognisable. **(added)**
+
+## 7. Not planned for the first release (added)
+
+- Our own AI model
+- Accounts, teams or syncing
+- Publishing apps to the internet
+- Mac and Linux versions
+
+## 8. Name check (added)
+
+Checked on 17 December 2026. This is a quick search, not legal advice.
+
+- No software company or AI product called Lufas was found.
+- GitHub has a few tiny projects with the name, none known.
+- npm has no package called `lufas`.
+- `lufas.com` is taken. No record was found for `lufas.dev`, `lufas.ai`, `lufas.app` or `lufas.io`, so they may be free.
+- A US clothing trademark "LUFAS" was filed in 1992. Its current status was not checked.
+- It is close to "luffa" or "loofah", the bath sponge, so search results may mix them.
+
+**Required note:** Lufas is an independent project. It is not affiliated with or endorsed by OpenCode, Anthropic, Ollama or the model makers.
+
+## 9. Order of work (added)
+
+1. **Name and look.** Done: logo, mascot, colours, name, start screen, and the dark and light versions.
+2. **Artifacts.** Done: one name for everything the agent makes.
+3. **Running App.** Done: its own tab, with status, stop, restart, messages and errors.
+4. **Plans.** Done: a plan is an artifact, with Plan first, Start building and steps that get ticked.
+5. **True states.** The end-of-work record and the six states above.
+6. **Release.** README, screenshots, installer names and a security check.
+
+Everything people see now says Lufas. The old name is still in the main folder (`C:\Projects\tinkerdeck`) and in some internal settings. Rename the folder last, while the app is closed. If a `TinkerDeck` folder for new projects already exists, the app keeps using it.
+
+## 10. Still to decide
+
+1. How the name is said. Suggestion: "LOO-fahs".
+2. The GitHub name that will own the project.
+3. Which mode is used the first time Lufas opens. Suggestion: dark.

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lufas</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/blocks.css">
+<script src="/markdown.js" defer></script>
+<script src="/auto.js" defer></script>
+<script src="/chat.js" defer></script>
+<script src="/make3d.js" defer></script>
+<script src="/attach.js" defer></script>
+<script src="/add-model.js" defer></script>
+<script src="/browser-view.js" defer></script>
+<script src="/app.js" defer></script>
+<script src="/sidebar.js" defer></script>
+</head>
+<body>
+<section id="sessions" aria-label="Sessions">
+  <div id="sideHead">
+    <svg id="appMark" viewBox="0 0 96 96" width="22" height="22" aria-hidden="true"><path class="ell" d="M12 8H32V68H84V88H12Z"/><path class="wing" d="M41.0 47.7C51.9 31.7 65.4 16.9 84.1 6.0C86.6 15.8 83.4 23.6 75.1 29.4C78.6 29.2 82.1 28.6 85.4 27.5C84.1 34.9 77.6 40.3 68.0 43.6C71.2 44.2 74.8 44.2 78.3 43.6C72.5 51.6 59.6 57.5 41.0 61.0Z"/></svg>
+    <h1 id="appName">Lufas</h1>
+    <button type="button" id="sidebarHide" aria-label="Hide the chat list" title="Hide the chat list"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 2.8h10.4a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM6 2.8v10.4"/></svg></button>
+  </div>
+  <nav id="sideNav" aria-label="Main menu">
+    <button type="button" id="navNew"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New chat</button>
+    <button type="button" id="navSearch" title="Ctrl+K"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.4 10.4 13.6 13.6"/></svg>Search</button>
+    <button type="button" id="navLibrary"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.8h2.6v10.4H2.5ZM5.1 2.8h2.6v10.4H5.1ZM9.4 3.6l2.4-.6 2.1 9.6-2.4.6Z"/></svg>Your library</button>
+  </nav>
+  <div id="list"><p class="note">Loading chats…</p></div>
+  <div id="mode" role="group" aria-label="Colours">
+    <button type="button" data-mode="dark">Dark</button>
+    <button type="button" data-mode="light">Light</button>
+    <button type="button" data-mode="auto" title="Follows Windows">Auto</button>
+  </div>
+</section>
+<div class="divider" role="separator" aria-orientation="vertical" aria-label="Resize sessions" tabindex="0" data-for="sessions"></div>
+
+<section id="chat" aria-label="Chat">
+  <header id="chatHead">
+    <button type="button" id="sidebarShow" aria-label="Show the chat list" title="Show the chat list" hidden><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 2.8h10.4a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM6 2.8v10.4"/></svg></button>
+    <span id="chatFolder"></span>
+    <button type="button" id="openOriginal" title="Open this chat in opencode's own page">Open in opencode</button>
+    <button type="button" id="rightShow" aria-label="Show the right side" title="Show the right side"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 2.8h10.4a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM10 2.8v10.4"/></svg></button>
+  </header>
+  <div id="messages" tabindex="0" aria-label="Messages"></div>
+  <div id="requests"></div>
+  <p id="status" role="status" hidden></p>
+  <div id="chatError" class="error" role="alert" hidden></div>
+  <div id="card3d" role="region" aria-label="3D models" hidden></div>
+  <div id="under">
+    <div class="menuBox">
+      <button type="button" id="folderButton" data-menu="folderMenu" aria-expanded="false" aria-label="Folder the AI works in"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 12.2V3.8a1 1 0 0 1 1-1h3.1l1.6 1.9h5.7a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1Z"/></svg><span id="folderNow"></span><span aria-hidden="true">▾</span></button>
+      <div id="folderMenu" class="menu" hidden></div>
+    </div>
+    <label id="autoLabel" title="Approves normal commands for you, also in your other folders. Still asks before deleting, installing, stopping programs, sending data or changing settings."><input type="checkbox" id="auto"> Auto: ask only about risky commands</label>
+    <div id="usage">
+      <div id="meter" role="meter" aria-label="Chat memory used" aria-valuemin="0" aria-valuemax="100"><div id="fill"></div></div>
+      <span id="usageText">No memory used yet</span>
+      <button type="button" id="freshChat" hidden>New chat</button>
+    </div>
+  </div>
+  <form id="composer">
+    <div id="pictures"></div>
+    <textarea id="prompt" rows="2" aria-label="Message" placeholder="Describe what to build or fix"></textarea>
+    <div id="actions">
+      <div class="menuBox">
+        <button type="button" id="attach" data-menu="addMenu" aria-expanded="false" aria-label="Add files or a folder" title="Add files or a folder">+</button>
+        <div id="addMenu" class="menu" hidden>
+          <button type="button" id="addFiles" class="choice"><span>Add files or pictures</span><small>You can also drop or paste them here</small></button>
+          <button type="button" id="addFolder" class="choice"><span>Add folder…</span><small>Choose where the AI works</small></button>
+        </div>
+      </div>
+      <input type="file" id="file" multiple hidden>
+      <div class="menuBox">
+        <button type="button" id="model" data-menu="modelMenu" aria-expanded="false" aria-label="AI model"><span id="modelName">AI model</span><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+        <div id="modelMenu" class="menu" hidden></div>
+      </div>
+      <select id="model3d" aria-label="3D model"><option value="off">3D: off</option></select>
+      <button type="button" id="setup3d" hidden>3D setup</button>
+      <button type="button" id="planFirst" aria-pressed="false" title="The AI writes a plan first. It cannot change files or run commands until you press Start building." hidden>Plan first</button>
+      <button type="button" id="stop" aria-label="Stop" title="Stop" hidden><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 4.5h7v7h-7Z"/></svg></button>
+      <button id="send" class="primary" aria-label="Send" title="Send"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.500M4 7.200 8 3.200l4 4"/></svg></button>
+    </div>
+  </form>
+  <p id="onlineNote" role="status" hidden></p>
+  <div id="startMore">
+    <div id="ideas">
+      <button type="button" data-start="Make a website for "><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5h12v9H2ZM2 6h12"/></svg><b>Website</b><small>Runs on this PC</small></button>
+      <button type="button" data-start="Make a small game where "><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5h7a3 3 0 0 1 3 3v1.5a2 2 0 0 1-3.6 1.2L10 9.500H6l-.9 1.200A2 2 0 0 1 1.500 9.500V8a3 3 0 0 1 3-3ZM5 6.500v2M4 7.500h2M11 7.500h.01"/></svg><b>Small game</b><small>Play it right here</small></button>
+      <button type="button" data-start="Make a 3D model of "><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.800 13.500 5v6L8 14.200 2.500 11V5ZM2.500 5 8 8.200 13.500 5M8 8.200v6"/></svg><b>3D model</b><small>From words or a picture</small></button>
+      <button type="button" data-start="Make a plan for " data-plan="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h.01M4 8h.01M4 12h.01M7 4h6M7 8h6M7 12h6"/></svg><b>Plan</b><small>Plan it before building</small></button>
+    </div>
+    <div id="recent" hidden>
+      <div id="recentHead"><h2>Keep going</h2><button type="button" id="recentAll">Your library</button></div>
+      <div id="recentList"></div>
+    </div>
+  </div>
+</section>
+<div class="divider" role="separator" aria-orientation="vertical" aria-label="Resize chat" tabindex="0" data-for="chat"></div>
+
+<section id="browser" aria-label="Artifacts, Browser and Running App">
+  <div id="tabs" role="tablist" aria-label="Right column">
+    <button type="button" role="tab" id="tabArtifacts" aria-controls="paneArtifacts" data-icon="artifacts">Artifacts</button>
+    <button type="button" role="tab" id="tabBrowser" aria-controls="paneBrowser" data-icon="web">Browser</button>
+    <button type="button" role="tab" id="tabApp" aria-controls="paneApp" data-icon="app">Running App</button>
+  </div>
+  <div id="paneBrowser" class="pane" role="tabpanel" aria-labelledby="tabBrowser">
+    <div id="webTabRow">
+      <div id="webTabs" class="tab-strip" role="group" aria-label="Open pages"></div>
+      <button type="button" id="webNew" aria-label="New tab" title="New tab" data-icon="plus"></button>
+      <button type="button" id="webQuiet" title="The AI is using pages in the background. Show them here." hidden>Show AI's pages</button>
+    </div>
+    <form id="webBar" class="bar">
+      <button type="button" id="webBack" aria-label="Back" title="Back" data-icon="back"></button>
+      <button type="button" id="webForward" aria-label="Forward" title="Forward" data-icon="forward"></button>
+      <button type="button" id="webReload" aria-label="Reload" title="Reload" data-icon="reload"></button>
+      <input id="webAddress" aria-label="Web address or search" placeholder="Web address or search" autocomplete="off" spellcheck="false">
+      <button type="button" id="webExpand" data-icon="expand">Expand</button>
+    </form>
+    <div id="webDialog" class="bar" role="alert" hidden>
+      <span id="webDialogText"></span>
+      <button type="button" id="webDialogNo">Cancel</button>
+      <button type="button" id="webDialogYes" class="primary">OK</button>
+    </div>
+    <div id="webEmpty" class="empty">The AI's browser appears here when it opens a page.</div>
+    <div id="webScreen" tabindex="0" role="application" aria-label="The AI's browser. Press Shift and Escape to leave it." hidden><img id="webPicture" alt="" draggable="false"></div>
+  </div>
+  <div id="paneApp" class="pane" role="tabpanel" aria-labelledby="tabApp" hidden>
+    <div id="appTabRow">
+      <div id="appTabs" class="tab-strip" role="group" aria-label="Open apps"></div>
+      <select id="apps" aria-label="Other running apps"></select>
+    </div>
+    <form id="appBar" class="bar" hidden>
+      <span id="appState" role="status"></span>
+      <button type="button" id="appReload" aria-label="Reload the page" title="Reload the page" data-icon="reload"></button>
+      <input id="appAddress" aria-label="Address of the app" autocomplete="off" spellcheck="false">
+      <button type="button" id="appRestart" data-icon="restart">Restart</button>
+      <button type="button" id="appStop" title="Stop this app" data-icon="stop">Stop</button>
+      <button type="button" id="appExternal" aria-label="Open in your own browser" title="Open in your own browser" data-icon="external"></button>
+      <button type="button" id="appExpand" data-icon="expand">Expand</button>
+    </form>
+    <div id="appEmpty" class="empty"></div>
+    <div id="appLog" hidden>
+      <div id="appLogHead">
+        <h2>App messages</h2>
+        <span id="appLogState" role="status"></span>
+        <code id="appLogLast"></code>
+        <button type="button" id="appFix">Ask AI to fix it</button>
+        <button type="button" id="appLogAll" aria-controls="appLogText">Show all</button>
+      </div>
+      <pre id="appLogText" tabindex="0" aria-label="App messages" hidden></pre>
+    </div>
+  </div>
+  <div id="paneArtifacts" class="pane" role="tabpanel" aria-labelledby="tabArtifacts" hidden>
+    <div id="artifactTabs" class="tab-strip" aria-label="Open artifacts" hidden></div>
+    <div id="artifactBar" class="bar" hidden>
+      <select id="artifactList" aria-label="Artifact"></select>
+      <select id="artifactVersion" aria-label="Version"></select>
+      <button type="button" id="artifactCode" aria-pressed="false" data-icon="code">Code</button>
+      <button type="button" id="artifactReload" data-icon="reload">Reload</button>
+      <button type="button" id="artifactExpand" data-icon="expand">Expand</button>
+      <button type="button" id="artifactDownload" data-icon="download">Download</button>
+      <button type="button" id="artifactDownload3d" hidden data-icon="model">Download 3D file</button>
+    </div>
+    <div id="artifactEmpty" class="empty">Ask for a plan, design, chart, small game or 3D model, and it appears here.</div>
+    <div id="codeView" hidden>
+      <div><span id="codeNote" role="status"></span><button type="button" id="codeCopy">Copy</button></div>
+      <pre id="codeText" tabindex="0" aria-label="Artifact code"></pre>
+    </div>
+    <article id="planView" aria-label="Plan" hidden>
+      <div id="planHead">
+        <div><span id="planState" role="status"></span><h2 id="planTitle"></h2><p id="planGoal"></p></div>
+        <button type="button" id="planBuild" class="primary">Start building</button>
+      </div>
+      <div id="planScope">
+        <section><h3>In this version</h3><ul id="planIn"></ul></section>
+        <section><h3>Not in this version</h3><ul id="planOut"></ul></section>
+      </div>
+      <section id="planFit"><h3>How it fits together</h3><div id="planParts"></div></section>
+      <section><h3>Steps</h3><ol id="planSteps"></ol></section>
+    </article>
+    <iframe id="artifactFrame" title="Artifact" hidden></iframe>
+  </div>
+</section>
+<dialog id="finder" aria-labelledby="finderTitle">
+  <div id="finderHead"><h2 id="finderTitle"></h2><button type="button" id="finderClose" aria-label="Close">×</button></div>
+  <input id="finderText" autocomplete="off" spellcheck="false">
+  <div id="finderList"></div>
+</dialog>
+<dialog id="picker" aria-labelledby="pickerTitle">
+  <h2 id="pickerTitle">Choose a folder</h2>
+  <p class="note">The AI can read and change everything in the folder you choose.</p>
+  <form id="pickerGo">
+    <button type="button" id="pickerUp" aria-label="Up one folder" title="Up one folder">↑</button>
+    <input id="pickerPath" aria-label="Folder path" autocomplete="off" spellcheck="false">
+    <button>Go</button>
+  </form>
+  <div id="pickerBody">
+    <div id="pickerPlaces" role="group" aria-label="Places"></div>
+    <div id="pickerList" role="group" aria-label="Folders"></div>
+  </div>
+  <form id="pickerNew" hidden>
+    <input id="pickerName" aria-label="Name of the new folder" placeholder="Name of the new folder" autocomplete="off">
+    <button>Create</button>
+  </form>
+  <p id="pickerError" class="error" role="alert" hidden></p>
+  <div class="buttons">
+    <button type="button" id="pickerMake">New folder</button>
+    <button type="button" id="pickerCancel">Cancel</button>
+    <button type="button" id="pickerUse" class="primary">Use this folder</button>
+  </div>
+</dialog>
+<dialog id="adder" aria-labelledby="adderTitle">
+  <div id="adderHead"><h2 id="adderTitle">Add a model</h2><button type="button" id="adderClose" aria-label="Close">×</button></div>
+  <div id="adderTabs" role="tablist" aria-label="Where the model comes from">
+    <button type="button" role="tab" id="adderHere" aria-controls="adderBody" data-icon="pc">On this PC</button>
+    <button type="button" role="tab" id="adderGet" aria-controls="adderBody" data-icon="download">Download</button>
+  </div>
+  <p id="adderError" class="error" role="alert" hidden></p>
+  <div id="adderBody"></div>
+</dialog>
+<template id="mascot"><svg viewBox="0 0 400 397" width="104" height="104" aria-hidden="true"><path fill="#2a1420" d="M150 262C116 180 74 104 16 48C8 98 18 138 44 168C33 167 22 164 12 158C16 196 36 224 66 241C56 244 45 244 34 241C52 282 92 312 150 330Z"></path><g transform="translate(400 0) scale(-1 1)"><path fill="#2a1420" d="M150 262C116 180 74 104 16 48C8 98 18 138 44 168C33 167 22 164 12 158C16 196 36 224 66 241C56 244 45 244 34 241C52 282 92 312 150 330Z"></path></g><path fill="#dc4840" d="M94 150C84 214 84 262 66 306C90 304 108 296 120 282L132 330H268L280 282C292 296 310 304 334 306C316 262 316 214 306 150Z"></path><path fill="#f0917a" d="M166 260H234V340L200 374L166 340Z"></path><path fill="#2a1420" d="M44 402C58 364 104 344 162 332L200 372L238 332C296 344 342 364 356 402Z"></path><path fill="#cf1b38" d="M164 322L200 370L174 396L136 340Z"></path><g transform="translate(400 0) scale(-1 1)"><path fill="#cf1b38" d="M164 322L200 370L174 396L136 340Z"></path></g><path fill="#f8dd3d" d="M187 358H213V384H187Z"></path><path fill="#fdf3e4" d="M114 130L117 206C119 240 140 264 164 285C178 297 190 306 200 309C210 306 222 297 236 285C260 264 281 240 283 206L286 130Z"></path><path fill="#f0917a" d="M114 128H286L283 196C230 178 170 178 117 196Z"></path><g fill="none" stroke="#cf1b38" stroke-width="6"><rect x="119" y="184" width="70" height="52" rx="14"></rect><rect x="211" y="184" width="70" height="52" rx="14"></rect><path d="M189 204Q200 197 211 204"></path></g><path fill="#f8dd3d" d="M200 44C132 44 86 86 86 150C86 208 90 254 60 298C100 290 122 258 128 204C142 190 152 168 158 142C166 168 182 188 206 200C200 178 202 160 210 142C222 168 244 190 272 200C278 256 300 290 340 298C310 254 314 208 314 150C314 86 268 44 200 44Z"></path></svg></template>
+</body>
+</html>

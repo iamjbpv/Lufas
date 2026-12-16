@@ -1,0 +1,1023 @@
+// The chat column. Talks to opencode through /oc/ on our own server.
+'use strict';
+
+const chat = {
+  dir: '', id: '',
+  messages: new Map(),   // message id -> { info, parts: Map, node }
+  requests: new Map(),   // permissions and questions waiting for an answer
+  busy: false, sending: false, retry: '', startedAt: 0, sentAt: 0,
+  draft: null,           // the message being sent, shown until opencode has it
+  loading: '',           // name of the local model that is being loaded
+  plan: false,           // Plan first: the AI plans and cannot change anything
+  models: [], installed: null, model: localStorage.model || '', pictures: [], files: [], events: null, load: 0,
+};
+const number = n => Math.round(n).toLocaleString('en-US');
+
+async function api(route, body, dir = chat.dir) {
+  const res = await fetch(`/oc${route}?directory=${encodeURIComponent(dir)}`, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch {}
+  if (!res.ok) throw new Error(data?.error?.message || (typeof data?.error === 'string' && data.error) || data?.data?.message || `opencode answered ${res.status}`);
+  return data;
+}
+
+// One plain sentence for common problems. The technical text stays behind "Details".
+const PROBLEMS = [
+  [/ModelNotFound|model not found|no such model/i, 'This AI model is not available. Choose another model.'],
+  [/rate.?limit|too many requests|\b429\b|quota|insufficient.?(balance|credit)/i, 'This model has reached its limit for now. Wait a while, or choose another model.'],
+  [/unauthori[sz]ed|invalid.{0,10}api.?key|\b40[13]\b/i, 'The service did not accept this request. Choose another model.'],
+  [/context.{0,20}(length|window|size|overflow)|too many tokens|prompt is too long/i, 'This chat is too long for the model. Start a new chat.'],
+  [/out of memory|CUDA|\bOOM\b/i, 'The graphics card ran out of memory. Close games and other heavy programs, then send again.'],
+  [/ECONNREFUSED|ECONNRESET|unable to connect|connection (refused|error|closed)|fetch failed|failed to fetch|socket/i, 'The model cannot be reached. Send your message again, or choose another model.'],
+  [/time.?d? ?out/i, 'The model took too long to answer. Send your message again.'],
+];
+function explain(message) {
+  const text = String(message || '').trim();
+  const first = text.split('\n')[0];
+  if (first === text && text.length <= 160 && !/Error:|\bat .+:\d+/.test(text)) return { text, more: '' };
+  const known = PROBLEMS.find(([pattern]) => pattern.test(text));
+  const start = /^(The AI stopped|Your message was not sent)/.exec(text)?.[1];
+  const short = known ? `${start ? `${start}. ` : ''}${known[1]}` : first.length > 160 ? `${first.slice(0, 157).trimEnd()}…` : first;
+  return { text: short, more: text };
+}
+function fillError(node, message) {
+  const { text, more } = explain(message);
+  node.replaceChildren(text);
+  if (more) node.append(el('details', { className: 'why' }, el('summary', { textContent: 'Details' }), el('pre', { textContent: more })));
+  return node;
+}
+
+function showError(message) {
+  fillError($('chatError'), message);
+  $('chatError').hidden = !message;
+}
+
+/* Opening a chat */
+
+async function openChat(dir, id) {
+  const changedFolder = dir !== chat.dir;
+  Object.assign(chat, { dir, id: id || '', busy: false, sending: false, draft: null, loading: '', retry: '', startedAt: 0, sentAt: 0 });
+  chat.messages.clear();
+  chat.requests.clear();
+  setPlanFirst(false);
+  localStorage.folder = dir;
+  drawFolder();
+  $('chatFolder').textContent = dir;
+  $('chatFolder').title = dir;
+  showError('');
+  $('messages').replaceChildren();
+  drawAll();
+  if (changedFolder || !chat.events) { listen(); loadModels(); }
+  await loadChat();
+}
+
+async function loadChat() {
+  const load = ++chat.load;
+  if (!chat.id) return;
+  const id = chat.id;
+  try {
+    const [messages, status, permissions, questions] = await Promise.all([
+      api(`/session/${id}/message`), api('/session/status'), api('/permission'), api('/question'),
+    ]);
+    if (load !== chat.load || id !== chat.id) return;
+    chat.messages.clear();
+    $('messages').replaceChildren();
+    for (const m of messages) setMessage(m.info, m.parts);
+    if (chat.draft) $('messages').append(chat.draft.node);
+    chat.requests.clear();
+    for (const p of permissions) ask(p);
+    for (const q of questions) addRequest('question', q);
+    setStatus(status[id] || { type: 'idle' });
+    // Carry on with the model this chat used last.
+    const last = messages.filter(m => m.info.role === 'user').pop()?.info;
+    const used = last?.model?.modelID;
+    setPlanFirst(last?.agent === 'planner');
+    if (used) { chat.model = used; drawModels(); }
+    drawAll();
+    toBottom();
+  } catch (error) {
+    if (load === chat.load) showError(error.message);
+  }
+}
+
+/* Choosing a model */
+
+const currentModel = () => chat.models.find(m => m.id === chat.model);
+const isOnline = m => m.provider !== 'ollama' && m.provider !== 'strata';
+// From opencode's privacy page, December 2026: these may use chats to improve the model.
+const learns = m => isOnline(m) && /^(big-pickle|iceman|flint|tidepool)/.test(m.id);
+const isInstalled = m => isOnline(m) || !chat.installed || chat.installed.includes(m.id);
+
+async function loadModels() {
+  try {
+    const [{ providers }, config] = await Promise.all([api('/config/providers'), api('/config')]);
+    chat.models = providers.flatMap(p => Object.values(p.models).map(m => ({
+      id: m.id, provider: p.id, name: m.name, limit: m.limit.context,
+      pictures: Boolean(m.capabilities?.input?.image), tools: m.capabilities?.toolcall !== false, isDefault: config.model === `${p.id}/${m.id}`,
+    })));
+    chat.hasPlanner = Boolean(config.agent?.planner);
+  } catch { chat.models = []; }
+  await loadInstalled();
+}
+
+async function loadInstalled() {
+  try {
+    const names = await (await fetch('/api/models')).json();
+    chat.installed = Array.isArray(names) ? names : null;
+  } catch { chat.installed = null; }
+  drawModels();
+}
+
+function drawModels() {
+  if (!chat.models.length) return;
+  if (!currentModel() || (currentModel().provider === 'strata' && !isInstalled(currentModel()))) chat.model = (chat.models.find(m => m.isDefault && isInstalled(m)) || chat.models.find(m => !isOnline(m) && isInstalled(m)) || chat.models.find(m => !isOnline(m)) || chat.models[0]).id;
+  const uncensored = m => /uncensored/i.test(m.name);
+  const groups = [
+    ['Local (on this PC)', m => !isOnline(m) && !uncensored(m)],
+    ['Local, uncensored', m => !isOnline(m) && uncensored(m)],
+    ['Online, free', m => isOnline(m) && !learns(m)],
+    ['Online, free, may learn from your chats', learns],
+  ];
+  const nameOf = m => isOnline(m) ? m.name.replace(/ Free$/, '') : m.name;
+  $('modelMenu').replaceChildren(...groups.flatMap(([label, test]) => {
+    // Qwen 4 needs its own program, so it is only listed on a PC that has it.
+    const options = chat.models.filter(m => test(m) && (m.provider !== 'strata' || isInstalled(m))).map(m => {
+      const note = !isInstalled(m) ? 'Not installed, or Ollama is closed' : !m.tools ? 'Chat only' : m.pictures ? '' : 'No pictures';
+      const option = el('button', { type: 'button', className: 'choice', disabled: !isInstalled(m), onclick: () => { closeMenus(true); useModel(m.id); } },
+        el('span', { textContent: nameOf(m) }), note ? el('small', { textContent: note }) : null);
+      if (m.id === chat.model) option.setAttribute('aria-current', 'true');
+      return option;
+    });
+    return options.length ? [el('p', { className: 'menuTitle', textContent: label }), ...options] : [];
+  }));
+  // add-model.js is missing until Lufas is restarted after an update. The rest of the menu works without it.
+  if (typeof openAdder === 'function') {
+    $('modelMenu').append(el('button', { type: 'button', id: 'addModel', className: 'choice', onclick: openAdder }, el('span', { id: 'addModelText', textContent: addLineText() })));
+    $('addModel').dataset.icon = 'plus';
+  }
+  $('modelName').textContent = `${isOnline(currentModel()) ? 'Online' : 'Local'}: ${nameOf(currentModel())}`;
+  $('model').title = `AI model. ${$('modelName').textContent}`;
+  chat.canPlan = chat.hasPlanner && currentModel().tools; // planning needs tools
+  setPlanFirst(chat.wantsPlan);
+  drawOnline();
+  drawUsage();
+}
+
+function useModel(id) {
+  chat.model = localStorage.model = id;
+  showError('');
+  drawModels();
+}
+
+function drawOnline() {
+  const model = currentModel();
+  $('onlineNote').hidden = !model || !isOnline(model);
+  if (!model) return;
+  $('onlineNote').textContent = 'Online model: your messages, and any files and pictures the AI reads, are sent to an outside service. '
+    + (learns(model) ? 'They may be kept and used to improve the model. ' : '') + 'Do not use it for private things.';
+}
+
+/* Live updates */
+
+function listen(again) {
+  chat.events?.close();
+  let first = !again;
+  const source = chat.events = new EventSource(`/oc/event?directory=${encodeURIComponent(chat.dir)}`);
+  source.onmessage = message => {
+    const { type, properties: p } = JSON.parse(message.data);
+    if (type === 'server.connected') {
+      // After a dropped connection, reload what was missed.
+      if (!first) { showError(''); loadChat(); }
+      first = false;
+      return;
+    }
+    if (type === 'permission.asked') return ask(p);
+    if (type === 'question.asked') return addRequest('question', p);
+    if (/^(permission|question)\.(replied|rejected)$/.test(type)) return removeRequest(p.requestID);
+    if (p?.sessionID !== chat.id) return;
+    if (type === 'session.status') setStatus(p.status);
+    else if (type === 'session.idle') setStatus({ type: 'idle' });
+    else if (type === 'session.error') showError(errorText(p.error));
+    else if (type === 'message.updated') { setMessage(p.info); drawWaiting(); drawUsage(); }
+    else if (type === 'message.removed') { chat.messages.get(p.messageID)?.node.remove(); chat.messages.delete(p.messageID); drawUsage(); }
+    else if (type === 'message.part.updated') setPart(p.part);
+    else if (type === 'message.part.delta') addDelta(p);
+    else if (type === 'message.part.removed') {
+      const m = chat.messages.get(p.messageID);
+      m?.parts.get(p.partID)?.node?.remove();
+      m?.parts.delete(p.partID);
+      foldSoon();
+    }
+  };
+  source.onerror = () => {
+    if (chat.events !== source) return;
+    // Adding a model drops the connection for a moment, so only a longer break is worth a message.
+    clearTimeout(chat.lostTimer);
+    chat.lostTimer = setTimeout(() => { if (chat.events.readyState !== EventSource.OPEN) showError('Lost the connection to opencode. Trying again…'); }, 5000);
+    // While TinkerDeck restarts, the browser gives up after one failed answer. So try again here.
+    if (source.readyState === EventSource.CLOSED) setTimeout(() => { if (chat.events === source) listen(true); }, 3000);
+  };
+}
+
+function errorText(error) {
+  if (!error || error.name === 'MessageAbortedError') return '';
+  return `The AI stopped: ${error.data?.message || error.name || 'unknown error'}`;
+}
+
+function setStatus(status) {
+  const busy = status.type !== 'idle';
+  const finished = chat.busy && !busy;
+  if (busy && !chat.busy) chat.startedAt = Date.now();
+  chat.busy = busy;
+  chat.sentAt = 0;
+  foldSoon();
+  if (finished) refreshSessions();
+  chat.retry = status.type === 'retry' ? status.message : '';
+  chat.retryAt = status.type === 'retry' ? status.next : 0;
+  drawStatus();
+  drawMeta();
+}
+
+/* Messages */
+
+const nearBottom = () => $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 80;
+// Follow new messages until the user scrolls up, and again once they return to the end.
+let follow = true;
+let lastTop = 0;
+$('messages').addEventListener('scroll', () => {
+  const top = $('messages').scrollTop;
+  if (nearBottom()) follow = true;
+  else if (top < lastTop) follow = false;
+  lastTop = top;
+});
+function toBottom() {
+  follow = true;
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+new ResizeObserver(() => { if (follow) toBottom(); }).observe($('messages'));
+function keepBottom(change) {
+  change();
+  if (follow) toBottom();
+}
+
+function setMessage(info, parts) {
+  let m = chat.messages.get(info.id);
+  if (!m) {
+    m = { info, parts: new Map(), node: el('div', { className: info.role === 'user' ? 'user' : 'assistant' }) };
+    chat.messages.set(info.id, m);
+    if (chat.draft && info.role === 'user' && info.time.created >= chat.draft.since - 1000) {
+      // The copy shown while sending goes away when the real text is there: see drawPart().
+      m.copy = chat.draft.node;
+      m.node.classList.add('still');
+      chat.draft = null;
+    }
+    keepBottom(() => {
+      $('messages').querySelector('.welcome')?.remove();
+      $('messages').append(m.node);
+    });
+  }
+  m.info = info;
+  for (const part of parts || []) setPart(part);
+  if (info.error && errorText(info.error) && !m.errorNode) {
+    m.errorNode = fillError(el('div', { className: 'error' }), errorText(info.error));
+    m.node.append(m.errorNode);
+  }
+}
+
+function setPart(part) {
+  const m = chat.messages.get(part.messageID);
+  if (!m) return;
+  // Reuse the entry, so a queued redraw never draws an outdated copy.
+  let entry = m.parts.get(part.id);
+  if (!entry) m.parts.set(part.id, entry = { node: undefined });
+  entry.data = part;
+  drawPart(m, entry);
+}
+
+const pending = new Set();
+function addDelta({ messageID, partID, field, delta }) {
+  const m = chat.messages.get(messageID);
+  const entry = m?.parts.get(partID);
+  if (!entry || field !== 'text') return;
+  entry.data.text = (entry.data.text || '') + delta;
+  if (!pending.size) requestAnimationFrame(() => {
+    const todo = [...pending];
+    pending.clear();
+    for (const [message, e] of todo) drawPart(message, e);
+    // Fold new steps before this picture is shown, not one picture later.
+    if (folding) { cancelAnimationFrame(folding); folding = 0; keepBottom(foldSteps); }
+  });
+  for (const p of pending) if (p[1] === entry) return;
+  pending.add([m, entry]);
+}
+
+function drawPart(m, entry) {
+  foldSoon();
+  const node = partNode(m, entry.data);
+  if (!node) { entry.node?.remove(); entry.node = undefined; return; }
+  if (entry.node && m.info.role === 'assistant' && entry.data.type === 'text') {
+    keepBottom(() => { entry.node = morph(entry.node, node); });
+    return;
+  }
+  if (entry.node && entry.data.type === 'reasoning') {
+    keepBottom(() => morph(entry.node.lastChild, node.lastChild));
+    return;
+  }
+  if (entry.node?.tagName === 'DETAILS') node.open = entry.node.open;
+  if (entry.node?.classList.contains('folded')) node.classList.add('folded');
+  keepBottom(() => {
+    if (entry.node) entry.node.replaceWith(node);
+    else m.node.insertBefore(node, m.waitNode || null);
+    m.copy?.remove();
+    m.copy = null;
+  });
+  entry.node = node;
+}
+
+/* The AI's steps, folded into one line. Open a line to see every step. */
+
+const openRuns = new Set(); // runs the user opened, by the id of their first step
+const runLines = new Map(); // the same id -> its line
+let folding = 0;
+function foldSoon() {
+  folding ||= requestAnimationFrame(() => { folding = 0; keepBottom(foldSteps); });
+}
+
+function foldSteps() {
+  const runs = [];
+  let run = null;
+  for (const m of chat.messages.values()) {
+    if (m.info.role === 'user') { run = null; continue; }
+    for (const entry of m.parts.values()) {
+      if (!entry.node) continue;
+      if (entry.data.type !== 'tool' && entry.data.type !== 'reasoning') { run = null; continue; }
+      if (!run) runs.push(run = []);
+      run.push(entry);
+    }
+    if (m.errorNode) run = null;
+  }
+  oneButtonEach();
+  const used = new Set();
+  for (const steps of runs) {
+    const id = steps[0].data.id;
+    const live = chat.busy && steps === run;
+    const thoughts = steps.every(s => s.data.type === 'reasoning');
+    // Thinking shows only while it happens. Later it opens from the line under the answer: see drawMeta().
+    // A reply that was stopped before its answer keeps the line, so it does not look empty.
+    const quiet = thoughts && !live && steps !== run;
+    const folds = steps.length > 1 || thoughts;
+    const open = !folds || openRuns.has(id);
+    if (thoughts && open) for (const { node } of steps) if (!node.dataset.shown) { node.dataset.shown = '1'; node.open = true; }
+    for (const { node } of steps) node.classList.toggle('folded', !open);
+    if (!folds || quiet) continue;
+    used.add(id);
+    let line = runLines.get(id);
+    if (!line) {
+      line = el('button', { type: 'button', className: 'stepLine', onclick: () => {
+        if (!openRuns.delete(id)) openRuns.add(id);
+        follow = false; // stay at this place in the chat
+        foldSteps();
+      } }, el('span'));
+      runLines.set(id, line);
+    }
+    const text = live ? stepNow(steps[steps.length - 1].data) : stepTotals(steps.map(s => s.data));
+    if (line.firstChild.textContent !== text) line.firstChild.textContent = text;
+    line.classList.toggle('live', live);
+    line.setAttribute('aria-expanded', open);
+    if (steps[0].node.previousSibling !== line) steps[0].node.before(line);
+  }
+  for (const [id, line] of runLines) if (!used.has(id)) { line.remove(); runLines.delete(id); }
+}
+
+// An artifact can be saved many times for one request. Only its newest version keeps the Open button.
+// The older ones are in the version menu of the Artifacts tab.
+function oneButtonEach() {
+  const newest = new Map(); // artifact id -> its last button since the user's message
+  for (const m of chat.messages.values()) {
+    const parts = [...m.parts.values()];
+    // A summary of older messages is also a user message, but it is still the same request.
+    if (m.info.role === 'user') { if (parts.some(({ data }) => data.type === 'text' && !data.synthetic)) newest.clear(); continue; }
+    for (const { node, data } of parts) {
+      const made = node && madeIn(data);
+      if (!made) continue;
+      const button = node.lastChild;
+      if (newest.has(made.id)) newest.get(made.id).hidden = true;
+      button.hidden = false;
+      newest.set(made.id, button);
+    }
+  }
+}
+
+// Thinking that is not part of a line of steps, by the id of its first step.
+function thoughtRuns(replies) {
+  const ids = [];
+  let run = [];
+  const end = () => { if (run.length && run.every(p => p.type === 'reasoning')) ids.push(run[0].id); run = []; };
+  for (const m of replies) for (const { node, data } of m.parts.values()) {
+    if (!node) continue;
+    if (data.type === 'tool' || data.type === 'reasoning') run.push(data); else end();
+  }
+  end();
+  return ids;
+}
+
+function stepNow(part) {
+  if (part.type === 'reasoning') return 'Thinking…';
+  const [name, detail] = describeTool(part.tool, part.state.input || {});
+  return `${name} ${detail.replace(/^https?:\/\/([^/?#]+).*$/, '$1')}`.trim();
+}
+
+// "Opened 6 pages, ran 2 commands"
+function stepTotals(parts) {
+  const groups = { pages: 0, commands: 0, changed: new Set(), read: new Set(), searches: 0, browser: 0, saved: new Map(), ticks: 0, other: 0 };
+  let failed = 0;
+  for (const { type, tool, state } of parts) {
+    if (type === 'reasoning') continue;
+    if (state.status === 'error') failed++;
+    const path = state.input?.filePath || '';
+    if (tool === 'webfetch') groups.pages++;
+    else if (tool === 'bash') groups.commands++;
+    else if (/^(write|edit|apply_patch)$/.test(tool)) groups.changed.add(path);
+    else if (tool === 'read') groups.read.add(path);
+    else if (/^(glob|grep|websearch)$/.test(tool)) groups.searches++;
+    else if (tool.startsWith('browser_')) groups.browser++;
+    else if (tool === 'artifact_step') groups.ticks++;
+    else if (madeIn({ type, tool, state })) { const { id, title } = madeIn({ type, tool, state }); groups.saved.set(id, { title, times: (groups.saved.get(id)?.times || 0) + 1 }); }
+    else groups.other++;
+  }
+  const count = (n, one, many) => n ? (n === 1 ? one : many.replace('#', n)) : '';
+  const bits = [
+    count(groups.pages, 'opened 1 page', 'opened # pages'), count(groups.searches, 'searched once', 'searched # times'),
+    count(groups.read.size, 'read 1 file', 'read # files'), count(groups.changed.size, 'changed 1 file', 'changed # files'),
+    count(groups.commands, 'ran 1 command', 'ran # commands'), count(groups.browser, 'used the browser', 'used the browser # times'),
+    ...[...groups.saved.values()].map(({ title, times }) => `saved “${title}”${times > 1 ? ` ${times} times` : ''}`),
+    count(groups.ticks, 'updated the plan', 'updated the plan # times'),
+    count(groups.other, '1 other step', '# other steps'),
+  ].filter(Boolean);
+  const text = (bits.join(', ') || 'thought about it') + (failed ? ` (${failed} failed)` : '');
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+function partNode(m, part) {
+  if (m.info.role === 'user') {
+    if (part.type === 'text' && !part.synthetic) return el('div', { textContent: part.text });
+    if (part.type === 'file' && /^data:image\//.test(part.url)) return el('img', { src: part.url, alt: part.filename || 'Attached picture' });
+    const file = sentFile(part);
+    if (file) return file;
+    if (part.type === 'compaction') return el('p', { className: 'meta note', textContent: 'Chat memory was full, so earlier messages were summarized.' });
+    return null;
+  }
+  if (part.type === 'text') {
+    if (!part.text.trim() || part.synthetic) return null;
+    // The AI's own summary of older messages: kept, but folded away.
+    return m.info.summary === true ? el('details', { className: 'step' },
+      el('summary', { textContent: 'What the AI remembers from earlier' }), el('div', { className: 'body' }, markdown(part.text))) : markdown(part.text);
+  }
+  if (part.type === 'reasoning') {
+    return part.text.trim() ? el('details', { className: 'step' },
+      el('summary', { textContent: 'Thinking' }), el('div', { className: 'body thought', textContent: part.text })) : null;
+  }
+  if (part.type === 'tool') return toolNode(part);
+  return null;
+}
+
+function describeTool(tool, input) {
+  const file = p => String(p || '').split(/[\\/]/).pop();
+  if (tool === 'bash') return ['Run', input.command || ''];
+  if (tool === 'write') return ['Write', file(input.filePath)];
+  if (tool === 'edit' || tool === 'apply_patch') return ['Edit', file(input.filePath)];
+  if (tool === 'read') return ['Read', file(input.filePath)];
+  if (tool === 'glob' || tool === 'grep') return ['Search', input.pattern || ''];
+  if (tool === 'artifact_create') return ['Create artifact', input.title || ''];
+  if (tool === 'artifact_board') return [input.id ? 'Change board' : 'Create board', input.title || input.id || ''];
+  if (tool === 'artifact_update') return ['Update artifact', input.id || ''];
+  if (tool === 'artifact_make_3d') return ['Make 3D model', input.title || ''];
+  if (tool === 'artifact_plan') return [input.id ? 'Change plan' : 'Make plan', input.title || input.id || ''];
+  if (tool === 'artifact_step') return [`Step ${input.step || ''}`, { doing: 'started', done: `done. ${input.checked || ''}`, todo: 'open again' }[input.status] || ''];
+  if (tool === 'artifact_read') return ['Read artifact', input.id || ''];
+  if (tool === 'invalid') return ['Not available now', input.tool || ''];
+  if (tool === 'question') return ['Question', input.questions?.[0]?.question || ''];
+  if (tool === 'todowrite') return ['To-do list', 'updated'];
+  if (tool === 'webfetch') return ['Open page', input.url || ''];
+  if (tool === 'task') return ['Helper', input.description || ''];
+  if (tool.startsWith('browser_')) return ['Browser', [tool.replace(/^browser_(browser_)?/, '').replace(/_/g, ' '), input.url || input.element || input.text].filter(Boolean).join(': ')];
+  return [tool, ''];
+}
+
+// The artifact that a step saved: { version, title, id }, or null.
+function madeIn({ type, tool, state }) {
+  if (type !== 'tool' || state.status !== 'completed' || !/^artifact_(create|update|board|plan)$/.test(tool)) return null;
+  const found = /^Version (\d+) of "([^\n]*?)" is now [\s\S]*Artifact id: ([a-z0-9-]+)\s*$/.exec(state.output || '');
+  return found && { version: Number(found[1]), title: found[2], id: found[3] };
+}
+
+function toolNode(part) {
+  const { tool, state } = part;
+  const input = state.input || {};
+  const [name, detail] = describeTool(tool, input);
+  const suffix = { pending: ' (preparing)', running: ' (running)', error: ' (failed)' }[state.status] || '';
+  const node = el('details', { className: `step${state.status === 'error' ? ' failed' : ''}` },
+    el('summary', { title: detail }, el('b', { textContent: name + suffix }), ` ${detail}`));
+  const body = el('div', { className: 'body' });
+  // Fill the details only when opened, so long chats stay quick.
+  const fill = () => {
+    if (body.childNodes.length) return;
+    const diff = state.metadata?.diff;
+    if (tool === 'bash') body.append(el('pre', { textContent: input.command || '' }));
+    else if (diff) body.append(diffNode(diff));
+    else if (tool === 'write') body.append(el('pre', { textContent: input.content || '' }));
+    else if (Object.keys(input).length) body.append(el('pre', { textContent: JSON.stringify(input, null, 2) }));
+    for (const a of state.attachments || []) {
+      if (/^data:image\//.test(a.url)) body.append(el('img', { src: a.url, alt: 'Screenshot taken by the AI' }));
+    }
+    const output = state.error || state.output;
+    if (output && !diff) body.append(el('pre', { textContent: output.slice(0, 20000) }));
+  };
+  node.append(body);
+  node.ontoggle = () => { if (node.open) fill(); };
+  const made = madeIn(part);
+  if (!made) return node;
+  return el('div', {}, node, el('button', {
+    type: 'button', className: 'openArtifact', textContent: `Open “${made.title}”, version ${made.version}`, onclick: () => openArtifact(made.id, made.version),
+  }));
+}
+
+function diffNode(diff) {
+  const pre = el('pre');
+  for (const line of diff.split('\n')) {
+    if (/^(Index:|===|---|\+\+\+)/.test(line)) continue;
+    pre.append(el('span', { className: line[0] === '+' ? 'plus' : line[0] === '-' ? 'minus' : '', textContent: `${line}\n` }));
+  }
+  return pre;
+}
+
+/* Auto: approve normal commands without asking */
+
+// The rules are in auto.js. This finds the step a request belongs to, so reading can be told from changing.
+async function whereOf(request, dir) {
+  const appDir = (make3d.state?.folder || '').replace(/\\models3d$/i, '');
+  const { messageID, callID } = request.tool || {};
+  // Pictures of the screen that this chat took, so it may tidy them up again.
+  if (request.permission === 'bash' && callID && /\.(png|jpe?g)\b/i.test(request.metadata?.command || '')) {
+    const res = await fetch(`/oc/session/${request.sessionID}/message?directory=${encodeURIComponent(dir)}`);
+    const steps = res.ok ? (await res.json()).flatMap(m => m.parts).filter(p => p.type === 'tool') : [];
+    const step = steps.find(p => p.callID === callID);
+    if (!step) return { dir, appDir };
+    const made = steps.filter(p => p.tool === 'browser_browser_take_screenshot' && p.state?.status === 'completed')
+      .map(p => /\]\(\.[\\/]([\w.-]+\.(?:png|jpe?g))\)/i.exec(p.state.output || '')?.[1]).filter(Boolean);
+    return { dir, appDir, made, step: { tool: 'bash', input: step.state?.input } };
+  }
+  // A script file is read first, so the rules can be used on what is inside.
+  const file = request.permission === 'bash' && callID && scriptOf(request.metadata?.command);
+  if (file) {
+    const res = await fetch(`/oc/session/${request.sessionID}/message?directory=${encodeURIComponent(dir)}`);
+    const step = res.ok && (await res.json()).flatMap(m => m.parts).find(p => p.callID === callID);
+    let script = '';
+    if (step && !step.state?.input?.workdir) {
+      const found = await fetch(`/api/script?${new URLSearchParams({ dir, file })}`);
+      if (found.ok) script = (await found.json()).text;
+    }
+    request.why = whyScript(script, { dir, appDir });
+    return { dir, appDir, script };
+  }
+  if (request.permission !== 'external_directory' || !callID) return { dir, appDir };
+  const open = chat.messages.get(messageID);
+  let info = open?.info;
+  let step = open && [...open.parts.values()].map(e => e.data).find(p => p.callID === callID && Object.keys(p.state?.input || {}).length);
+  if (!step) {
+    const res = await fetch(`/oc/session/${request.sessionID}/message?directory=${encodeURIComponent(dir)}`);
+    const message = res.ok && (await res.json()).find(m => m.info.id === messageID);
+    if (!message) return { dir, appDir };
+    info = message.info;
+    step = message.parts.find(p => p.callID === callID);
+  }
+  return { dir, appDir, online: !['ollama', 'strata'].includes(info.providerID), step: step && { tool: step.tool, input: step.state?.input } };
+}
+
+// True when Auto answered it.
+async function autoAnswer(request, dir) {
+  if (!$('auto').checked) return false;
+  try {
+    if (!isSafe(request, await whereOf(request, dir))) return false;
+    const res = await fetch(`/oc/permission/${request.id}/reply?directory=${encodeURIComponent(dir)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reply: 'once' }),
+    });
+    return res.ok;
+  } catch { return false; }
+}
+
+// Chats in the other folders also keep going while Auto is on.
+async function autoElsewhere(folders) {
+  if (!$('auto').checked) return;
+  for (const { dir, sessions } of folders) {
+    if (dir === chat.dir || !sessions.some(s => s.waiting)) continue;
+    try {
+      const res = await fetch(`/oc/permission?directory=${encodeURIComponent(dir)}`);
+      if (res.ok) for (const request of await res.json()) await autoAnswer(request, dir);
+    } catch {}
+  }
+}
+
+// Answers for every chat in the open folder. "Once" keeps the blocked commands blocked.
+async function ask(request) {
+  if (!await autoAnswer(request, chat.dir)) addRequest('permission', request);
+}
+
+$('auto').checked = localStorage.auto === 'on';
+$('auto').onchange = () => {
+  localStorage.auto = $('auto').checked ? 'on' : 'off';
+  if (!$('auto').checked) return;
+  for (const { kind, request } of [...chat.requests.values()]) {
+    if (kind === 'permission') { removeRequest(request.id); ask(request); }
+  }
+};
+
+/* Permissions and questions */
+
+async function addRequest(kind, request) {
+  const id = chat.id;
+  if (request.sessionID !== id) {
+    // A helper started by this chat may also ask.
+    try { if (!id || (await api(`/session/${request.sessionID}`)).parentID !== id) return; } catch { return; }
+    if (id !== chat.id) return;
+  }
+  chat.requests.set(request.id, { kind, request });
+  drawRequests();
+}
+
+function removeRequest(id) {
+  if (chat.requests.delete(id)) drawRequests();
+}
+
+function drawRequests() {
+  const shown = new Set([...$('requests').children].map(n => n.dataset.id));
+  for (const node of [...$('requests').children]) if (!chat.requests.has(node.dataset.id)) node.remove();
+  for (const [id, { kind, request }] of chat.requests) {
+    if (shown.has(id)) continue;
+    const node = kind === 'permission' ? permissionNode(request) : questionNode(request);
+    node.dataset.id = id;
+    $('requests').append(node);
+  }
+  drawStatus();
+}
+
+function answerButton(label, node, send, primary) {
+  return el('button', { type: 'button', textContent: label, className: primary ? 'primary' : '', onclick: async () => {
+    const buttons = [...node.querySelectorAll('button')];
+    buttons.forEach(b => { b.disabled = true; });
+    try { await send(); removeRequest(node.dataset.id); showError(''); }
+    catch (error) { buttons.forEach(b => { b.disabled = false; }); showError(error.message); }
+  } });
+}
+
+function permissionNode(p) {
+  const titles = {
+    bash: 'The AI wants to run a command', edit: 'The AI wants to change a file',
+    external_directory: 'The AI wants to use files outside this folder',
+    doom_loop: 'The AI keeps repeating the same step. Let it continue?',
+  };
+  const node = el('div', { className: 'request' });
+  const detail = p.metadata?.command || p.metadata?.filepath || p.patterns.join('\n');
+  const reply = answer => () => api(`/permission/${p.id}/reply`, { reply: answer });
+  const buttons = el('div', { className: 'buttons' }, answerButton('Deny', node, reply('reject')));
+  if (p.always?.length) {
+    const always = answerButton('Always allow', node, reply('always'));
+    always.title = `Stops asking about: ${p.always.join(', ')}`;
+    buttons.append(always);
+  }
+  buttons.append(answerButton('Allow once', node, reply('once'), true));
+  const why = $('auto').checked && (p.why || whyAsked(p));
+  node.append(el('h3', { textContent: titles[p.permission] || `The AI wants to use: ${p.permission}` }),
+    why ? el('p', { className: 'note', textContent: `Auto is asking because ${why}.` }) : '', el('pre', { textContent: detail }), buttons);
+  return node;
+}
+
+function questionNode(q) {
+  const node = el('div', { className: 'request' });
+  const fields = q.questions.map((question, n) => {
+    const group = el('fieldset', {}, el('legend', { textContent: question.question }));
+    for (const option of question.options) {
+      group.append(el('label', {}, el('input', { type: question.multiple ? 'checkbox' : 'radio', name: `${q.id}-${n}`, value: option.label }),
+        option.description ? `${option.label}: ${option.description}` : option.label));
+    }
+    const own = question.custom === false ? null : el('input', { type: 'text', placeholder: 'Or type your own answer' });
+    own?.setAttribute('aria-label', 'Your own answer');
+    if (own) group.append(own);
+    return { group, own };
+  });
+  const collect = () => fields.map(({ group, own }) => {
+    const picked = [...group.querySelectorAll('input:checked')].map(i => i.value);
+    const typed = own?.value.trim();
+    return typed ? (group.querySelector('[type=checkbox]') ? [...picked, typed] : [typed]) : picked;
+  });
+  node.append(el('h3', { textContent: 'The AI has a question' }), ...fields.map(f => f.group), el('div', { className: 'buttons' },
+    answerButton('Skip', node, () => api(`/question/${q.id}/reject`, {})),
+    answerButton('Answer', node, () => {
+      const answers = collect();
+      if (answers.some(a => !a.length)) throw new Error('Answer every question first, or choose Skip.');
+      return api(`/question/${q.id}/reply`, { answers });
+    }, true)));
+  return node;
+}
+
+/* Status, tokens and chat memory */
+
+function drawAll() {
+  if (!chat.messages.size && !chat.draft && !$('messages').querySelector('.welcome')) {
+    $('messages').replaceChildren(chat.id ? el('div', { className: 'welcome' }, el('h1', { textContent: 'Loading chat…' })) : startScreen());
+  }
+  drawRequests();
+  drawUsage();
+  drawMeta();
+}
+
+// A busy service is tried again within seconds. A used-up limit can take hours, so then say what to do.
+function retryText() {
+  if (!chat.retryAt || chat.retryAt - Date.now() < 60000) return `Trying again: ${chat.retry}`;
+  const when = new Date(chat.retryAt), today = when.toDateString() === new Date().toDateString();
+  const time = when.toLocaleString([], { ...(today ? {} : { weekday: 'short' }), hour: 'numeric', minute: '2-digit' });
+  return `This model reached its limit. It tries again at ${time}. To go on now, choose another model and send a message.`;
+}
+
+function drawStatus() {
+  // Between sending and the AI's first sign of life there is a short gap. Without this the line would blink.
+  const active = chat.busy || chat.sending || Date.now() - chat.sentAt < 1500;
+  // Messages can be sent while the AI works. opencode keeps them and the AI reads them after its current step.
+  $('send').disabled = chat.sending;
+  $('stop').hidden = !chat.busy;
+  $('stop').disabled = false;
+  let text = '';
+  if (chat.requests.size) text = 'Waiting for your answer';
+  else if (chat.retry && !chat.sending) text = retryText();
+  else if (active) {
+    const seconds = chat.startedAt ? Math.round((Date.now() - chat.startedAt) / 1000) : 0;
+    const time = `${seconds >= 60 ? `${Math.floor(seconds / 60)} min ` : ''}${seconds % 60} s`;
+    text = `Working… ${time}`;
+    const last = [...chat.messages.values()].pop();
+    const quiet = chat.draft || !last || last.info.role === 'user' || !last.parts.size;
+    // Strata answers only when Qwen 4 is loaded. Ollama loads its model with the first message.
+    if (chat.loading) text = seconds > 1 ? `Loading ${chat.loading}… ${time}. This can take a minute or two.` : 'Sending…';
+    else if (seconds > 8 && quiet && currentModel()?.provider === 'ollama') text = `Loading the model and reading your message… ${time}`;
+    else if (seconds > 8 && quiet) text = `Reading your message… ${time}`;
+  }
+  if ($('status').textContent !== text) $('status').textContent = text;
+  $('status').hidden = !text;
+}
+setInterval(() => { if (chat.busy || chat.sending) drawStatus(); }, 1000);
+
+const tokensOf = info => {
+  const t = info.tokens || {};
+  return { fresh: (t.input || 0) + (t.cache?.write || 0), reused: t.cache?.read || 0, written: (t.output || 0) + (t.reasoning || 0) };
+};
+
+function drawUsage() {
+  const replies = [...chat.messages.values()].map(m => m.info).filter(i => i.role === 'assistant');
+  const total = { fresh: 0, reused: 0, written: 0 };
+  let used = 0;
+  for (const info of replies) {
+    const t = tokensOf(info);
+    for (const key in total) total[key] += t[key];
+    const size = t.fresh + t.reused + t.written;
+    if (size) used = info.summary ? t.written : size;
+  }
+  const limit = currentModel()?.limit || 0;
+  const percent = limit ? Math.min(100, Math.round(used / limit * 100)) : 0;
+  $('fill').style.width = `${percent}%`;
+  $('meter').setAttribute('aria-valuenow', percent);
+  const high = percent >= 75;
+  $('usage').classList.toggle('high', high);
+  $('freshChat').hidden = !high;
+  $('usageText').textContent = !used ? 'No memory used yet'
+    : high ? `${percent}% of memory used`
+    : `${percent}% of memory used`;
+  $('usage').title = used ? `${high ? 'A new chat will be faster. ' : ''}Chat memory: ${number(used)} of ${number(limit)} tokens. This chat so far: ${number(total.fresh)} new tokens read, ${number(total.reused)} reused, ${number(total.written)} written` : '';
+}
+
+// Under each finished answer: tokens written, speed and time for that turn.
+// Marks messages that were sent while the AI was working and that it has not read yet.
+function drawWaiting() {
+  const all = [...chat.messages.values()];
+  const read = all.reduce((id, m) => m.info.parentID > id ? m.info.parentID : id, '');
+  all.forEach((m, n) => {
+    if (m.info.role !== 'user') return;
+    const before = all[n - 1];
+    let text = '';
+    if (m.info.id > read && before) {
+      const working = before.info.role === 'user' ? before.waitNode : !before.info.time.completed || before.info.finish === 'tool-calls';
+      if (chat.busy && working) text = 'Waiting. The AI reads this after its current step.';
+      else if (!chat.busy && !chat.sending && (before.info.error || before.waitNode)) text = 'Not answered, because the AI was stopped. Your next message includes it.';
+    }
+    if (!text) { m.waitNode?.remove(); m.waitNode = null; return; }
+    if (!m.waitNode) keepBottom(() => m.node.append(m.waitNode = el('p', { className: 'meta' })));
+    if (m.waitNode.textContent !== text) m.waitNode.textContent = text;
+  });
+}
+
+function drawMeta() {
+  foldSoon();
+  drawWaiting();
+  let turn = null;
+  const turns = [];
+  for (const m of chat.messages.values()) {
+    if (m.info.role === 'user') turns.push(turn = { start: m.info.time.created, replies: [] });
+    else turn?.replies.push(m);
+  }
+  turns.forEach((t, n) => {
+    const last = t.replies[t.replies.length - 1];
+    for (const m of t.replies) { m.metaNode?.remove(); m.metaNode = null; }
+    if (!last?.info.time.completed || (chat.busy && n === turns.length - 1)) return;
+    const written = t.replies.reduce((sum, m) => sum + tokensOf(m.info).written, 0);
+    if (!written) return;
+    const bits = [`${number(written)} tokens`];
+    // Speed of the final reply, from its first written token.
+    const parts = [...last.parts.values()].map(e => e.data);
+    const start = parts.find(p => (p.type === 'text' || p.type === 'reasoning') && p.time?.start)?.time.start;
+    const seconds = (last.info.time.completed - start) / 1000;
+    if (start && seconds > 0.5 && !parts.some(p => p.type === 'tool')) bits.push(`${number(tokensOf(last.info).written / seconds)} per second`);
+    const took = Math.round((last.info.time.completed - t.start) / 1000);
+    bits.push(took >= 60 ? `${Math.floor(took / 60)} min ${took % 60} s` : `${took} s`);
+    last.metaNode = el('p', { className: 'meta', textContent: bits.join(' · ') });
+    const thinking = thoughtRuns(t.replies);
+    if (thinking.length) {
+      const shown = () => thinking.some(id => openRuns.has(id));
+      const toggle = el('button', { type: 'button', className: 'showThinking', textContent: shown() ? 'Hide thinking' : 'Show thinking', onclick: () => {
+        const on = !shown();
+        for (const id of thinking) { if (on) openRuns.add(id); else openRuns.delete(id); }
+        toggle.textContent = on ? 'Hide thinking' : 'Show thinking';
+        follow = false; // stay at this place in the chat
+        foldSteps();
+      } });
+      last.metaNode.append(' · ', toggle);
+    }
+    if (last.info.finish === 'length') {
+      last.metaNode.className = 'meta cut';
+      last.metaNode.append('. The reply was cut off because it reached the length limit. Ask for a smaller version, or for one part at a time.');
+    }
+    keepBottom(() => last.node.append(last.metaNode));
+  });
+}
+
+/* Writing a message */
+
+function fitPrompt() {
+  $('prompt').style.height = 'auto';
+  $('prompt').style.height = `${$('prompt').scrollHeight}px`;
+}
+
+async function addPictures(files) {
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) { showError(`${file.name} is not a picture.`); continue; }
+    try {
+      // Shrink large pictures and convert every format to one the model reads.
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+      const canvas = el('canvas', { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) });
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      chat.pictures.push({ url: canvas.toDataURL('image/png'), name: (file.name || 'picture').replace(/\.\w+$/, '') + '.png' });
+      showError('');
+    } catch { showError(`${file.name || 'That picture'} could not be opened.`); }
+  }
+  drawPictures();
+}
+
+function drawPictures() {
+  $('pictures').replaceChildren(...chat.pictures.map((p, n) => {
+    const remove = el('button', { type: 'button', textContent: '×', onclick: () => { chat.pictures.splice(n, 1); drawPictures(); } });
+    remove.setAttribute('aria-label', `Remove ${p.name}`);
+    return el('div', { className: 'picture' }, el('img', { src: p.url, alt: p.name }), remove);
+  }), ...fileNodes());
+}
+
+// Plan first uses the "planner" agent from opencode.json, which cannot change files or run commands.
+function setPlanFirst(on) {
+  chat.wantsPlan = on;
+  chat.plan = on && Boolean(chat.canPlan);
+  $('planFirst').hidden = !chat.canPlan;
+  $('planFirst').setAttribute('aria-pressed', chat.plan);
+  $('prompt').placeholder = chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
+}
+$('planFirst').onclick = () => { setPlanFirst(!chat.plan); $('prompt').focus(); };
+
+// Sends a message from a button, and keeps what the user was typing.
+function sendText(text) {
+  const box = $('prompt'), typed = box.value;
+  box.value = text;
+  send(true);
+  box.value = typed; // if it was not sent, the reason is shown above the box
+  fitPrompt();
+}
+
+// While a model waits for its limit, opencode keeps new messages behind that wait, also for another model.
+// So the wait is ended first. A chat that is really working is left alone.
+async function endWait(id, dir) {
+  const status = async () => (await api('/session/status', undefined, dir))[id]?.type || 'idle';
+  if (await status() !== 'retry') return;
+  await api(`/session/${id}/abort`, {}, dir);
+  for (let i = 0; i < 20 && await status() !== 'idle'; i++) await new Promise(done => setTimeout(done, 250));
+}
+
+// force: the user already saw the hint about 3D and chose to send.
+async function send(force) {
+  const text = $('prompt').value.trim();
+  const pictures = [...chat.pictures];
+  const files = [...chat.files];
+  if ((!text && !pictures.length && !files.length) || chat.sending) return;
+  const model = currentModel();
+  if (!model) return showError('No AI model was found. Check that opencode is running.');
+  if (!isInstalled(model)) return showError(`${model.name} is not installed. Choose another model.`);
+  if (pictures.length && !model.pictures) return showError(`${model.name} cannot read pictures. Choose another model or remove the picture.`);
+  if (!isOnline(model) && cardBusy3d()) return showError('The 3D AI is using the graphics card. Wait until it is ready, or press Cancel.');
+  if (force !== true && !chat.plan && hintBeforeSend(text)) return;
+  // The message moves into the chat at once. Loading a local model can take a minute or more.
+  const { dir } = chat;
+  let { id } = chat;
+  const draft = { since: Date.now(), node: el('div', { className: 'user' }, text && el('div', { textContent: text }),
+    ...pictures.map(p => el('img', { src: p.url, alt: p.name })), ...files.map(f => fileChip(f.name, 'Attached'))) };
+  const here = () => chat.draft === draft || (chat.dir === dir && chat.id === id && id !== '');
+  const planning = chat.plan;
+  const extra = webParts3d(), tools = { artifact_make_3d: !planning && toolOn3d(pictures) };
+  make3d.fromWeb = false;
+  chat.sending = draft;
+  chat.draft = draft;
+  if (!chat.busy) chat.startedAt = Date.now();
+  showError('');
+  $('prompt').value = '';
+  chat.pictures = [];
+  chat.files = [];
+  drawPictures();
+  fitPrompt();
+  $('messages').querySelector('.welcome')?.remove();
+  $('messages').append(draft.node);
+  toBottom();
+  drawStatus();
+  try {
+    if (id) await endWait(id, dir);
+    if (!isOnline(model)) {
+      // Only one local model fits on the graphics card, so the server swaps them first.
+      chat.loading = model.name.replace(/\s*\(.*\)$/, '');
+      drawStatus();
+      const ready = await fetch('/api/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: model.provider }) });
+      if (!ready.ok) throw new Error((await ready.json().catch(() => ({}))).error || 'The model did not start.');
+      if (chat.sending === draft) { chat.loading = ''; if (!chat.busy) chat.startedAt = Date.now(); drawStatus(); }
+    }
+    if (!id) {
+      id = (await api('/session', {}, dir)).id;
+      // The user may have opened another chat meanwhile. The message still goes to its own chat.
+      if (chat.draft === draft) {
+        chat.id = id;
+        rememberSession(dir, id);
+        chatStarted3d();
+      } else {
+        codeChats.delete('new');
+        refreshSessions();
+      }
+    }
+    const ids = [...extra, ...await pictureParts3d(pictures), ...await fileParts(files, dir)];
+    await api(`/session/${id}/prompt_async`, { model: { providerID: model.provider, modelID: model.id }, ...(planning ? { agent: 'planner' } : model.tools ? {} : { agent: 'chat' }), tools, parts: [
+      ...(text ? [{ type: 'text', text }] : []),
+      ...pictures.map(p => ({ type: 'file', mime: 'image/png', url: p.url, filename: p.name })),
+      ...ids,
+    ] }, dir);
+    if (here()) toBottom();
+    if (chat.sending === draft && !chat.busy) { chat.sentAt = Date.now(); setTimeout(drawStatus, 1600); }
+  } catch (error) {
+    // Put everything back, so nothing has to be typed again.
+    draft.node.remove();
+    if (chat.draft === draft) chat.draft = null;
+    $('prompt').value = [text, $('prompt').value.trim()].filter(Boolean).join('\n\n');
+    chat.pictures = [...pictures, ...chat.pictures];
+    chat.files = [...files, ...chat.files];
+    drawPictures();
+    fitPrompt();
+    drawAll();
+    showError(`Your message was not sent. ${error.message}`);
+  } finally {
+    if (chat.sending === draft) { chat.sending = false; chat.loading = ''; }
+    drawStatus();
+  }
+}
+
+$('composer').onsubmit = event => { event.preventDefault(); send(); };
+$('prompt').oninput = fitPrompt;
+$('prompt').onkeydown = event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); }
+};
+$('prompt').onpaste = event => {
+  const files = [...event.clipboardData.files];
+  if (files.length) { event.preventDefault(); addFiles(files); }
+};
+$('composer').ondragover = event => { event.preventDefault(); $('composer').classList.add('drop'); };
+$('composer').ondragleave = () => $('composer').classList.remove('drop');
+$('composer').ondrop = event => { event.preventDefault(); $('composer').classList.remove('drop');
+  const isFolder = [...event.dataTransfer.items].some(item => item.webkitGetAsEntry?.()?.isDirectory);
+  if (isFolder) return showError('A folder cannot be dropped here. Use + and Add folder.');
+  addFiles([...event.dataTransfer.files]);
+};
+$('file').onchange = () => { addFiles([...$('file').files]); $('file').value = ''; };
+$('stop').onclick = async () => {
+  $('stop').disabled = true;
+  try { await api(`/session/${chat.id}/abort`, {}); } catch (error) { showError(error.message); $('stop').disabled = false; }
+};
