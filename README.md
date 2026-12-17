@@ -149,11 +149,13 @@ AI makes mistakes. Check its work before you rely on it.
 
 | Problem | Try this |
 |---|---|
-| "Cannot connect to API" | Open Ollama, then send your message again |
+| A model is greyed out in the AI menu | The reason is written under its name. For "Ollama is closed", open **Add a model** and press **Start Ollama**. For a drive that is not connected, connect it and start Ollama |
+| "Cannot connect to API" | Ollama closed while you were chatting. Start it again in the same way, then send your message again |
 | Artifacts are white | Open Lufas in Chrome or Edge. The browser inside the Claude app blocks these pages |
 | The Browser tab is empty | Check that Google Chrome is installed, then restart Lufas |
 | "Lufas is not installed yet" | Run `install.cmd` |
-| Replies are very slow | Close games and other programs that use the graphics card, or use a smaller model |
+| Replies are very slow | Close games and other programs that use the graphics card. Or choose a smaller context size in **Add a model**, or a smaller model |
+| The chat says "Paused" | The chat was full again right after a summary, so Lufas stopped it from going round in circles. Send "continue", or start a new chat for the next part |
 | "Another program is using the graphics card" | Close games and other AI programs, then make the 3D model again |
 | The page does not open | Make sure nothing else is using ports 5160 to 5163 |
 
