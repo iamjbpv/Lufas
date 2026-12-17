@@ -113,32 +113,36 @@ async function listSessions() {
 const listApps = async () => [...(await userApps.listening()).keys()].filter(isAppPort).sort((x, y) => x - y);
 
 // The name an app gives its page, so its tab can say "Tank game" instead of a port number.
-const appNames = new Map(); // port -> { name, at }
-async function nameOfApp(port) {
+// A helper is a program with no home page, such as a small server for photos.
+const appNames = new Map(); // port -> { name, helper, at }
+async function lookAtApp(port) {
   const known = appNames.get(port);
-  if (known && Date.now() - known.at < (known.name ? 60000 : 6000)) return known.name;
-  const entry = { name: known?.name || '', at: Date.now() };
+  if (known && Date.now() - known.at < (known.name ? 60000 : 6000)) return known;
+  const entry = { name: known?.name || '', helper: Boolean(known?.helper), at: Date.now() };
   appNames.set(port, entry);
   for (const host of ['127.0.0.1', '[::1]']) {
     try {
       const res = await fetch(`http://${host}:${port}/`, { redirect: 'manual', signal: AbortSignal.timeout(2000), headers: { accept: 'text/html' } });
-      if (!/text\/html/.test(res.headers.get('content-type') || '')) { res.body?.cancel(); return entry.name; }
+      entry.helper = res.status === 404;
+      if (entry.helper || !/text\/html/.test(res.headers.get('content-type') || '')) { res.body?.cancel(); return entry; }
       let html = '';
       const decoder = new TextDecoder();
       for await (const chunk of res.body) { html += decoder.decode(chunk, { stream: true }); if (html.length > 65536 || /<\/title>/i.test(html)) break; }
       const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] || '';
       const plain = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
-      return entry.name = title.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, n) => plain[n]).replace(/\s+/g, ' ').trim().slice(0, 60);
+      entry.name = title.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, n) => plain[n]).replace(/\s+/g, ' ').trim().slice(0, 60);
+      return entry;
     } catch {}
   }
-  return entry.name;
+  return entry;
 }
 // The running apps, and the names of those the page asks about.
 async function runningApps(asked) {
   const ports = await listApps();
   for (const port of appNames.keys()) if (!ports.includes(port)) appNames.delete(port);
   const wanted = asked.split(',').map(Number).filter(p => ports.includes(p)).slice(0, 20);
-  return { ports, names: Object.fromEntries(await Promise.all(wanted.map(async p => [p, await nameOfApp(p)]))) };
+  const looks = await Promise.all(wanted.map(lookAtApp));
+  return { ports, names: Object.fromEntries(wanted.map((p, n) => [p, looks[n].name])), helpers: wanted.filter((p, n) => looks[n].helper) };
 }
 
 // Which chat's AI is opening this address? All chats share one browser, so ask opencode who is using it now.
@@ -391,7 +395,7 @@ function proxy(req, res, url) {
   });
   upstream.on('error', () => {
     if (res.headersSent) res.destroy();
-    else sendJson(res, 502, { error: 'opencode is not responding. Run start.cmd.' });
+    else sendJson(res, 502, { error: 'Lufas is not responding. Close it and open it again.' });
   });
   res.on('close', () => upstream.destroy());
   req.pipe(upstream);
@@ -569,7 +573,8 @@ async function appRequest(req, res, url) {
   if (!isAppPort(port) || !readFolders().includes(dir) || (post && !APP_ACTIONS.includes(ask.action))) return sendJson(res, 400, { error: 'Not an app of this folder' });
   let error = '';
   if (post) try { await userApps.act(ask.action, port, dir); } catch (problem) { error = problem.message; }
-  sendJson(res, 200, { ...await userApps.state(port, dir), error });
+  const state = await userApps.state(port, dir);
+  sendJson(res, 200, { ...state, helper: state.running && (await lookAtApp(port)).helper, error });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -647,6 +652,12 @@ const server = http.createServer(async (req, res) => {
   } catch (error) {
     if (!res.headersSent) sendJson(res, 500, { error: error.message });
   }
+});
+
+// The desktop window started this program. When the window closes, the graphics card is freed too.
+if (process.send) process.on('disconnect', async () => {
+  await Promise.race([qwen4.unload(), new Promise(done => setTimeout(done, 20000))]).catch(() => {});
+  process.exit();
 });
 
 artifactServer.listen(ARTIFACT_PORT, '127.0.0.1');

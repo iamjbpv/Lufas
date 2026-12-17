@@ -98,6 +98,8 @@ const appView = (() => {
 
   const labelOf = a => a.name || `App ${portOf(a.url)}`;
   const isStopped = a => a.info?.running === false;
+  // A program with no home page, such as a small server for photos. One of its other addresses can still have a page.
+  const isHelper = a => { try { return Boolean(a.info?.helper) && new URL(a.url).pathname === '/'; } catch { return false; } };
   let drawnApps = '';
   let logOpen = false;
 
@@ -110,7 +112,7 @@ const appView = (() => {
   // A page loads when it is first seen, so a game makes no sound before that.
   function loadFront() {
     const app = frontApp();
-    if (!app || app.loaded || app.busy || isStopped(app) || appPane.hidden) return;
+    if (!app || app.loaded || app.busy || isStopped(app) || isHelper(app) || appPane.hidden) return;
     app.loaded = true;
     app.frame.src = app.url;
   }
@@ -118,7 +120,7 @@ const appView = (() => {
   function drawApps() {
     const app = frontApp(), mine = myApps(), info = app?.info;
     $('tabApp').classList.toggle('on', mine.some(a => a.info ? a.info.running : a.loaded));
-    for (const a of apps) a.frame.hidden = a !== app || isStopped(a) || Boolean(a.busy);
+    for (const a of apps) a.frame.hidden = a !== app || isStopped(a) || isHelper(a) || Boolean(a.busy);
     $('appTabs').hidden = mine.length < 2;
     // Apps on this PC that are not open here.
     const others = [...$('apps').options].filter(o => o.value && !mine.some(a => portOf(a.url) === portOf(o.value)));
@@ -129,11 +131,11 @@ const appView = (() => {
     if (document.activeElement !== $('appAddress')) $('appAddress').value = app ? app.url : '';
 
     const state = !app ? '' : app.busy || (isStopped(app) ? 'stopped' : info ? 'running' : '');
-    const now = JSON.stringify([here, front, state, info, app?.problem, logOpen, mine.map(a => [a.id, labelOf(a)])]);
+    const now = JSON.stringify([here, front, state, info, app?.url, app?.problem, logOpen, mine.map(a => [a.id, labelOf(a)])]);
     if (now === drawnApps) return;
     drawnApps = now;
     fillTabs($('appTabs'), mine.map(a => ({ name: labelOf(a), tip: `${labelOf(a)} on port ${portOf(a.url)}`, on: a === app, open: () => bring(a.id), close: () => closeApp(a, true) })));
-    $('appEmpty').hidden = Boolean(app) && !app.busy && !isStopped(app);
+    $('appEmpty').hidden = Boolean(app) && !app.busy && !isStopped(app) && !isHelper(app);
     $('appLog').hidden = !info || !info.recorded && !app.problem && !info.canStart;
     if (!app) {
       $('appEmpty').replaceChildren(el('p', { textContent: 'No app is open in this chat. Ask the AI to make one and run it, and it opens here.' }));
@@ -154,6 +156,7 @@ const appView = (() => {
       ? [el('p', { textContent: `${name} has stopped.${info.errors ? ' It wrote an error before that.' : ''}` }),
         can ? el('button', { type: 'button', className: 'primary', textContent: 'Start it again', onclick: () => act(app, 'start') })
           : el('button', { type: 'button', textContent: 'Ask AI to start it', onclick: () => askAI(`Start the app "${name}" again on port ${portOf(app.url)}.`) })]
+      : !app.busy && isHelper(app) ? [el('p', { textContent: 'This is a helper program, such as a small server for photos. It has no page to show.' }), el('p', { textContent: 'It can keep running. If nothing needs it anymore, press Stop.' })]
       : [el('p', { textContent: `${name} ${words}` })]));
 
     if (!info) return;
@@ -173,9 +176,9 @@ const appView = (() => {
 
   // What the server says about the app being looked at.
   function learn(app, info) {
-    const before = app.info?.running;
+    const before = app.info?.running, helper = app.info?.helper;
     app.info = info;
-    if (before === false && info.running) app.loaded = false; // it was started again, so load it fresh
+    if (before === false && info.running || helper && !info.helper) app.loaded = false; // it was started again, so load it fresh
     if (app.id === front) loadFront();
     drawApps();
   }
@@ -292,7 +295,7 @@ const appView = (() => {
       if (opened !== stream) return;
       shown = null;
       draw();
-      tell('The browser is not connected. Close the workspace window, then run start.cmd again.');
+      tell('The browser is not connected. Close Lufas and open it again.');
       if (opened.readyState === EventSource.CLOSED) { stream = null; setTimeout(watch, 5000); }
     };
   }

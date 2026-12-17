@@ -41,6 +41,13 @@ echo Installing the browser tool...
 call npm ci --prefix browser-tool
 if errorlevel 1 goto failed
 
+echo Installing the window...
+call npm ci --prefix desktop
+if errorlevel 1 goto failed
+node desktop\node_modules\electron\install.js
+if errorlevel 1 goto failed
+desktop\node_modules\electron\dist\electron.exe desktop --make-shortcut
+
 ollama show qwen3.6-agent >nul 2>nul
 if not errorlevel 1 goto done
 echo.
@@ -54,7 +61,7 @@ if errorlevel 1 goto failed
 
 :done
 echo.
-echo Ready. Run start.cmd to open Lufas.
+echo Ready. Open Lufas with its icon on your desktop.
 pause
 exit /b 0
 

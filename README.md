@@ -16,6 +16,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 ## What it does
 
 - **Add the models you want.** Use one already on your PC, download one that suits your graphics card, or connect an online one with your own key. Switch between them from a menu: see [Add a model](#add-a-model).
+- **Its own window.** Open Lufas with its desktop icon. It starts and stops everything for you.
 - **Builds and edits real projects.** The AI reads your files, writes code, runs commands and fixes its mistakes.
 - **Artifacts.** Plans, designs, charts, small games and 3D scenes open beside the chat. Move around, zoom, leave notes, go back to older versions, view the code or download them. Each chat shows only its own artifacts. **Your library** lists all of them and takes you to the chat that made one.
 - **Plan first.** Switch it on, and the AI writes a plan instead of building. It cannot change files or run commands until you press **Start building**. Then each step is ticked after the AI has tested it.
@@ -67,23 +68,23 @@ Install these first:
 1. Get the files:
 
    ```powershell
-   git clone https://github.com/YOUR-NAME/lufas.git
-   cd lufas
+   git clone https://github.com/iamjbpv/Lufas.git
+   cd Lufas
    ```
 
-2. Run the installer. It checks what is missing, installs opencode and the browser tool, then asks before downloading the default model (about 24 GB):
+2. Run the installer. It checks what is missing, installs opencode, the browser tool and the Lufas window, puts a Lufas icon on your desktop, then asks before downloading the default model (about 24 GB):
 
    ```powershell
    .\install.cmd
    ```
 
-3. Start Lufas:
+3. Double-click the **Lufas** icon on your desktop.
 
-   ```powershell
-   .\start.cmd
-   ```
+Closing the window stops Lufas. It asks first when the AI is still working. Press **Alt** for the menu, which can restart Lufas. Links to websites open in your own browser.
 
-Your browser opens `http://127.0.0.1:5161`. Keep the black window open while you work, and close it to stop.
+Already have an older Lufas? Get the new files with `git pull`, then run `.\install.cmd` again.
+
+To use Lufas in your own browser instead, run `.\start.cmd`. It opens `http://127.0.0.1:5161`. Keep the black window open while you work, and close it to stop.
 
 New projects go in a `Lufas` folder in your Windows user folder. To work on something else, press **+** in the message box and choose **Add folder**.
 
@@ -151,13 +152,14 @@ AI makes mistakes. Check its work before you rely on it.
 |---|---|
 | A model is greyed out in the AI menu | The reason is written under its name. For "Ollama is closed", open **Add a model** and press **Start Ollama**. For a drive that is not connected, connect it and start Ollama |
 | "Cannot connect to API" | Ollama closed while you were chatting. Start it again in the same way, then send your message again |
-| Artifacts are white | Open Lufas in Chrome or Edge. The browser inside the Claude app blocks these pages |
-| The Browser tab is empty | Check that Google Chrome is installed, then restart Lufas |
-| "Lufas is not installed yet" | Run `install.cmd` |
+| Artifacts are white | Use the Lufas window, Chrome or Edge. The browser inside the Claude app blocks these pages |
+| The Browser tab is empty | Check that Google Chrome is installed, then restart Lufas: press **Alt**, then **Lufas**, **Restart Lufas** |
+| Running App says "This is a helper program" | Nothing is wrong. The AI started a program with no page of its own, such as a small server for photos. Press **Stop** if nothing needs it anymore |
+| "Lufas is not installed yet", or there is no desktop icon | Run `install.cmd` |
 | Replies are very slow | Close games and other programs that use the graphics card. Or choose a smaller context size in **Add a model**, or a smaller model |
 | The chat says "Paused" | The chat was full again right after a summary, so Lufas stopped it from going round in circles. Send "continue", or start a new chat for the next part |
 | "Another program is using the graphics card" | Close games and other AI programs, then make the 3D model again |
-| The page does not open | Make sure nothing else is using ports 5160 to 5163 |
+| Lufas does not start | Make sure nothing else is using ports 5160 to 5163. The reason is often in `engine.log` or `page.log`, in the `.opencode-home` folder |
 
 ## Your data
 
@@ -166,6 +168,7 @@ Chats, saved Artifacts and settings stay in the Lufas folder, in `.opencode-home
 ## Built with
 
 - [opencode](https://github.com/anomalyco/opencode), the agent (MIT)
+- [Electron](https://www.electronjs.org), the window (MIT)
 - [Ollama](https://ollama.com), which runs the models
 - [Playwright MCP](https://github.com/microsoft/playwright-mcp), browser control (Apache 2.0)
 - [three.js](https://threejs.org), 3D (MIT)

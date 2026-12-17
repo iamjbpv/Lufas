@@ -58,7 +58,7 @@ function drawSessions(folders) {
   $('list').replaceChildren(...pinnedNodes(folders), ...folders.flatMap(f => {
     const add = el('button', { textContent: '+', title: `New chat in ${f.dir}`, ariaLabel: `New chat in ${folderName(f.dir)}`, onclick: () => newSession(f.dir) });
     const head = el('div', { className: 'folder' }, el('h2', { textContent: folderName(f.dir), title: f.dir }), add);
-    if (f.error) return [head, el('p', { className: 'note error', textContent: 'opencode is not responding. Run start.cmd.' })];
+    if (f.error) return [head, el('p', { className: 'note error', textContent: 'Lufas is not responding. Close it and open it again.' })];
     if (!f.sessions.length) return [head, el('p', { className: 'note', textContent: 'No chats yet' })];
     return [head, ...f.sessions.filter(s => !isPinned(s.id)).map(s => sessionNode(f.dir, s))];
   }));
@@ -79,7 +79,7 @@ async function refreshSessions() {
     return folders;
   } catch {
     lastList = '';
-    $('list').replaceChildren(el('p', { className: 'note error', textContent: 'The workspace stopped. Run start.cmd.' }));
+    $('list').replaceChildren(el('p', { className: 'note error', textContent: 'Lufas stopped. Close it and open it again.' }));
   }
 }
 
@@ -515,23 +515,24 @@ let appsOf = null; // the chat whose apps were already added, or null after anot
 let drawnApps = '';
 async function refreshApps() {
   const turn = switching;
-  let ports, names;
-  try { ({ ports, names } = await (await fetch(`/api/running?names=${[...new Set([...appView.ports(), ...portsOfChat()])].join()}`)).json()); } catch { return; }
+  let ports, names, helpers;
+  try { ({ ports, names, helpers = [] } = await (await fetch(`/api/running?names=${[...new Set([...appView.ports(), ...portsOfChat()])].join()}`)).json()); } catch { return; }
   if (!Array.isArray(ports) || turn !== switching) return;
   const stopped = (knownApps || []).filter(p => !ports.includes(p));
   knownApps = ports;
-  const list = JSON.stringify([ports, names]);
+  const list = JSON.stringify([ports, names, helpers]);
   if (list !== drawnApps) {
     drawnApps = list;
     $('apps').replaceChildren(
       el('option', { value: '', textContent: 'Other running apps' }),
-      ...ports.map(p => el('option', { value: `http://localhost:${p}`, textContent: names[p] ? `${names[p]} (${p})` : `Port ${p}` })));
+      ...ports.map(p => el('option', { value: `http://localhost:${p}`, textContent: names[p] ? `${names[p]} (${p})` : `Port ${p}${helpers.includes(p) ? ' (no page)' : ''}` })));
   }
   appView.named(names);
   if (stopped.length) appView.stopped(stopped);
   if (!chatReady) return;
   const mine = portsOfChat(), open = appView.ports();
-  const fresh = ports.filter(p => mine.has(p) && !open.includes(p) && !appView.wasClosed(p));
+  // A helper program has no page to show. The user can still open it from the list of other apps, for example to stop it.
+  const fresh = ports.filter(p => mine.has(p) && !helpers.includes(p) && !open.includes(p) && !appView.wasClosed(p));
   const first = appsOf !== chat.id; // the chat was just opened, so do not pull the user to its apps
   appsOf = chat.id;
   if (!fresh.length) return;

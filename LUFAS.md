@@ -204,7 +204,10 @@ Checked on 17 December 2026. This is a quick search, not legal advice.
 3. **Running App.** Done: its own tab, with status, stop, restart, messages and errors.
 4. **Plans.** Done: a plan is an artifact, with Plan first, Start building and steps that get ticked.
 5. **True states.** The end-of-work record and the six states above.
-6. **Release.** README, screenshots, installer names and a security check.
+6. **Desktop app,** made with Electron.
+   - Done: its own window and desktop icon, which start and stop everything.
+   - Next: a real browser in the Browser tab, then one setup file, then automatic updates.
+7. **Release.** README, screenshots, a try on another PC and a security check.
 
 Everything people see now says Lufas. The main folder is now `C:\Projects\Lufas`. The old name is still in some internal settings. If a `TinkerDeck` folder for new projects already exists, the app keeps using it.
 

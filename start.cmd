@@ -1,6 +1,6 @@
 @echo off
-rem Starts Lufas: sessions, chat, browser and Artifacts.
-rem No arguments: opens the workspace page. With arguments: passes them to opencode.
+rem Starts Lufas in your own browser. The Lufas icon on the desktop opens it in its own window instead.
+rem No arguments: opens the page. With arguments: passes them to opencode.
 rem Uses its own opencode. Settings are in config, and chats are in .opencode-home,
 rem so an opencode you already have is not touched.
 setlocal
