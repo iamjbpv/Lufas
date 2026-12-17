@@ -38,7 +38,18 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 | Memory | 32 GB |
 | Free space | About 25 GB for the default model |
 
-With this PC, the default model writes about 47 tokens a second. Smaller PCs need a smaller model: see [Use another model](#use-another-model).
+### Speed on this PC
+
+| Model | Runs through | Tokens a second | Reading a long prompt | 3 coding problems |
+|---|---|---|---|---|
+| **Qwen 4 35B A3B**, uncensored, about 3-bit (`gsq-rco-iq3_xxs`) | **Strata** | **120** | 6 s | 3 of 3, 10 to 31 s each |
+| **Qwen 3.6**, 23 GB (the default model) | **Ollama** | 56 | 17 s | 3 of 3, 108 to 254 s each |
+
+Measured on 16 December 2026 with a 64K context size. Each test ran once, with a game open in the background, so treat the numbers as a guide. Strata also guesses words ahead (MTP), which makes it faster.
+
+In everyday Lufas chats, Qwen 4 in Strata was faster: about 200 tokens a second, the middle of 209 replies. These count thinking too.
+
+The installer sets up Qwen 3.6 with Ollama. It does not install Strata or Qwen 4. Smaller PCs need a smaller model: see [Use another model](#use-another-model).
 
 Install these first:
 
