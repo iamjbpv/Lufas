@@ -157,7 +157,15 @@ Lufas usually says on screen what is wrong and what to do. For the rest:
 
 ## Your data
 
-Chats, saved Artifacts and settings stay in the Lufas folder, in `.opencode-home`, `artifacts` and `workspace/folders.json`. Downloaded 3D AIs, attached pictures for them and your Tripo key are in `models3d`. Git ignores them, so they are not uploaded by accident.
+Lufas from the setup file keeps your data in `%LOCALAPPDATA%\Lufas`, apart from the program. Updating or uninstalling Lufas does not touch it. Delete that folder yourself to remove everything.
+
+From the git folder, chats, saved Artifacts and settings stay in that folder, in `.opencode-home`, `artifacts` and `workspace/folders.json`. Downloaded 3D AIs, attached pictures for them and your Tripo key are in `models3d`. Git ignores them, so they are not uploaded by accident.
+
+## Make the setup file
+
+Run `install.cmd` once, then `installer\build.cmd`. It makes `dist\Lufas-Setup.exe` (about 170 MB), which installs Lufas for one Windows user, without Node.js, Chrome or administrator rights. Ollama and a model are still separate.
+
+The file is not signed yet, so Windows may warn about an unknown publisher. There is no ready-made download yet, because it has not been tried on another PC.
 
 ## Built with
 

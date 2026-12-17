@@ -10,7 +10,7 @@ const path = require('path');
 
 const PORT = 5163;
 const IN_WINDOW = process.env.LUFAS_BROWSER === 'window';
-const PROFILE = path.join(path.dirname(__dirname), '.opencode-home', 'browser-profile'); // emptied at every start
+const PROFILE = path.join(process.env.LUFAS_DATA || path.dirname(__dirname), '.opencode-home', 'browser-profile'); // emptied at every start
 const FRAME_GAP = 16; // ms before the next picture. They come only while the page changes
 const USER_PAUSE = 3000; // ms after a click or key in which a page change counts as the user's
 const ARTIFACT_PAGE = /^http:\/\/127\.0\.0\.1:5162\//;

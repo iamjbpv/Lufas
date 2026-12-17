@@ -6,8 +6,9 @@ const path = require('path');
 const { Readable } = require('stream');
 const { windowsCrypt } = require('./tripo.js');
 
-const KEYS = process.env.LUFAS_KEYS || path.join(__dirname, '..', '.opencode-home', 'keys');
-const INFO = path.join(__dirname, '..', '.opencode-home', 'cache', 'opencode', 'models.json'); // opencode's list of models, limits and prices
+const HOME = process.env.LUFAS_DATA || path.join(__dirname, '..'); // where the user's data is
+const KEYS = process.env.LUFAS_KEYS || path.join(HOME, '.opencode-home', 'keys');
+const INFO = path.join(HOME, '.opencode-home', 'cache', 'opencode', 'models.json'); // opencode's list of models, limits and prices
 const PREFIX = 'online-';
 
 const bearer = key => ({ Authorization: `Bearer ${key}` });

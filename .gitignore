@@ -15,6 +15,7 @@ config/opencode/package-lock.json
 config/opencode/bun.lock
 config/opencode/opencode.jsonc
 
+dist/
 *.log
 .env*
 *.stackdump

@@ -9,6 +9,9 @@ const os = require('os');
 const path = require('path');
 
 const RUNNERS = /^(node|bun|deno|python|pythonw|python3|py)(\.exe)?$/i;
+// On a PC without Node.js, the installed Lufas itself runs the AI's JavaScript apps: see desktop/node.
+const isLufas = exe => Boolean(process.versions.electron) && path.resolve(exe).toLowerCase() === process.execPath.toLowerCase();
+const isRunner = exe => RUNNERS.test(path.basename(exe)) || isLufas(exe);
 const SCRIPT = /\.(m?js|cjs|m?ts|py)$/i;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const run = (file, args) => new Promise((resolve, reject) => {
@@ -42,7 +45,7 @@ const isFile = file => { try { return fs.statSync(file).isFile(); } catch { retu
 // How to start this app again: { exe, args, cwd }, or null when that cannot be told for sure.
 // Windows does not say in which folder a program was started, so it is found through the script's own place.
 function planOf({ exe, command }, dir, port) {
-  if (!exe || !RUNNERS.test(path.basename(exe))) return null;
+  if (!exe || !isRunner(exe)) return null;
   const args = /^\s*(?:"[^"]*"|\S+)\s*([\s\S]*)$/.exec(command)?.[1].trim() || '';
   const script = [...args.matchAll(/"([^"]*)"|(\S+)/g)].map(m => m[1] ?? m[2]).find(word => SCRIPT.test(word));
   if (!script) return null;
@@ -113,7 +116,7 @@ async function stop(port, dir) {
   const { pid, program } = await look(port, dir);
   if (!pid) return;
   // Only programs that run the user's own code. Never this workspace, opencode or the AI models.
-  if (pid === process.pid || !program || !RUNNERS.test(path.basename(program.exe))) {
+  if (pid === process.pid || !program || !isRunner(program.exe)) {
     throw new Error('This program was not started as an app, so it is not stopped from here.');
   }
   await run('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => {});
@@ -131,7 +134,7 @@ async function start(port, dir) {
   try {
     const child = spawn(exe, args ? [args] : [], {
       argv0: `"${exe}"`, // the path can have a space, as in Program Files
-      cwd, env: { ...process.env, PORT: String(port) }, stdio: ['ignore', out, err],
+      cwd, env: { ...process.env, PORT: String(port), ...(isLufas(exe) && { ELECTRON_RUN_AS_NODE: '1' }) }, stdio: ['ignore', out, err],
       windowsHide: true, windowsVerbatimArguments: true, detached: true, // keeps running when this program closes
     });
     child.on('error', () => { ended = true; });

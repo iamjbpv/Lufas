@@ -1,0 +1,35 @@
+# Makes dist/Lufas-Setup.exe. See installer/build.cmd.
+appId: lufas.desktop
+productName: Lufas
+copyright: MIT License
+directories:
+  output: ../dist
+files:
+  - main.js
+  - browser.js
+  - preload.js
+  - folders.js
+  - starting.html
+  - package.json
+extraResources:
+  - from: ../dist/stage
+    to: lufas
+    filter: ["**/*"]
+electronVersion: 45.8.0
+electronDist: node_modules/electron/dist
+electronLanguages: [en-US]
+npmRebuild: false
+nodeGypRebuild: false
+win:
+  target: nsis
+  icon: ../assets/icon.ico
+  artifactName: Lufas-Setup.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  shortcutName: Lufas
+  uninstallDisplayName: Lufas
+  deleteAppDataOnUninstall: false # chats stay in %LOCALAPPDATA%\Lufas
+  differentialPackage: true
+publish: null

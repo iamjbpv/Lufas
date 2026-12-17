@@ -207,7 +207,8 @@ Checked on 17 December 2026. This is a quick search, not legal advice.
 6. **Desktop app,** made with Electron.
    - Done: its own window and desktop icon, which start and stop everything.
    - Done: a real browser in the Browser tab, with tabs that can be dragged. The AI controls it too. It cannot reach the Lufas window.
-   - Next: one setup file, then automatic updates.
+   - Done: one setup file, made with `installer\build.cmd`. Still to do for it: a try on another PC, and a signature.
+   - Next: automatic updates.
 7. **Release.** README, screenshots, a try on another PC and a security check.
 
 Everything people see now says Lufas. The main folder is now `C:\Projects\Lufas`. The old name is still in some internal settings. If a `TinkerDeck` folder for new projects already exists, the app keeps using it.

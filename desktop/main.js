@@ -5,9 +5,9 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const browser = require('./browser.js');
+const { HOME, USER, NODE, prepare } = require('./folders.js');
 
-const HOME = path.resolve(__dirname, '..');
-const DATA = path.join(HOME, '.opencode-home');
+const DATA = path.join(USER, '.opencode-home');
 const PAGE = 'http://127.0.0.1:5161';
 const ENGINE = 'http://127.0.0.1:5160';
 const BROWSER_PORT = 5163; // also in opencode.json and workspace/browser.js
@@ -33,8 +33,13 @@ let hasWeb = false;
 function settings() {
   const env = {
     ...process.env,
-    TINKERDECK_HOME: HOME.replace(/\\/g, '/'),
-    XDG_CONFIG_HOME: path.join(HOME, 'config'),
+    TINKERDECK_HOME: HOME.replace(/\\/g, '/'), // for opencode.json, which needs forward slashes
+    LUFAS_DATA: USER,
+    ARTIFACTS_DIR: path.join(USER, 'artifacts'),
+    MODELS3D_DIR: path.join(USER, 'models3d'),
+    FOLDERS_FILE: path.join(USER, 'workspace', 'folders.json'),
+    LUFAS_CONFIG: path.join(USER, 'config', 'opencode', 'opencode.json'),
+    XDG_CONFIG_HOME: path.join(USER, 'config'),
     XDG_DATA_HOME: path.join(DATA, 'data'),
     XDG_STATE_HOME: path.join(DATA, 'state'),
     XDG_CACHE_HOME: path.join(DATA, 'cache'),
@@ -42,12 +47,17 @@ function settings() {
     ...(hasWeb && { LUFAS_BROWSER: 'window' }), // the page then starts no Chrome of its own
   };
   delete env.SHELL; // from Git Bash. The AI writes PowerShell commands.
+  // Last in the list, so Node.js is used when the PC has it. Otherwise the AI's apps run with the one inside Lufas.
+  const list = Object.keys(env).find(name => name.toLowerCase() === 'path') || 'Path';
+  if (app.isPackaged) env[list] = `${env[list] || ''};${path.join(HOME, 'node')}`;
   return env;
 }
 
 function run(exe, args, log, stdin) {
+  const env = settings();
+  if (exe === process.execPath) env.ELECTRON_RUN_AS_NODE = '1'; // server.js takes it out again
   const out = fs.openSync(log, 'w');
-  const child = spawn(exe, args, { cwd: HOME, env: settings(), windowsHide: true, stdio: stdin ? ['ignore', out, out, 'ipc'] : ['ignore', out, out] });
+  const child = spawn(exe, args, { cwd: HOME, env, windowsHide: true, stdio: stdin ? ['ignore', out, out, 'ipc'] : ['ignore', out, out] });
   fs.closeSync(out);
   child.ended = false;
   child.on('error', error => { child.ended = true; child.problem = error; });
@@ -61,18 +71,19 @@ async function until(url, child, log, name) {
     if (child?.ended) break;
     await wait(500);
   }
-  if (child?.problem?.code === 'ENOENT') throw new Error(name === 'page' ? 'Node.js was not found. Get it from nodejs.org, then open Lufas again.' : 'Lufas is not installed yet. Run install.cmd first.');
+  if (child?.problem?.code === 'ENOENT') throw new Error(name === 'page' ? 'Node.js was not found. Get it from nodejs.org, then open Lufas again.' : app.isPackaged ? 'A part of Lufas is missing. Run Lufas-Setup.exe again. Your chats stay.' : 'Lufas is not installed yet. Run install.cmd first.');
   throw new Error(`Lufas could not start its ${name}. The reason is in ${log}`);
 }
 
 async function startAll() {
   fs.mkdirSync(DATA, { recursive: true });
+  prepare();
   // When Lufas already runs, for example from start.cmd, this window only shows it.
   const [hasEngine, hasPage] = await Promise.all([answers(`${ENGINE}/session`), answers(`${PAGE}/`)]);
   if (!hasEngine) {
     engine = run(path.join(HOME, 'opencode-app', 'node_modules', 'opencode-windows-x64', 'bin', 'opencode.exe'), ['serve', '--port', new URL(ENGINE).port], ENGINE_LOG);
   }
-  if (!hasPage) page = run('node', [path.join(HOME, 'workspace', 'server.js')], PAGE_LOG, true);
+  if (!hasPage) page = run(NODE, [path.join(HOME, 'workspace', 'server.js')], PAGE_LOG, true);
   await Promise.all([until(`${ENGINE}/session`, engine, ENGINE_LOG, 'engine'), until(`${PAGE}/`, page, PAGE_LOG, 'page')]);
 }
 
@@ -89,7 +100,7 @@ async function stopAll() {
 
 async function chatWorking() {
   try {
-    for (const folder of JSON.parse(fs.readFileSync(path.join(HOME, 'workspace', 'folders.json'), 'utf8'))) {
+    for (const folder of JSON.parse(fs.readFileSync(path.join(USER, 'workspace', 'folders.json'), 'utf8'))) {
       const res = await fetch(`${ENGINE}/session/status?directory=${encodeURIComponent(folder)}`, { signal: AbortSignal.timeout(3000) });
       if (Object.values(await res.json()).some(s => s.type !== 'idle')) return true;
     }

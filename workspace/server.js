@@ -1,6 +1,7 @@
 // Three-column workspace: sessions | chat | app browser.
 // Serves the page and a small local API on http://127.0.0.1:5161.
 // Only Node built-ins. Listens on this PC only.
+delete process.env.ELECTRON_RUN_AS_NODE; // from the installed Lufas. Programs started from here must not get it.
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
