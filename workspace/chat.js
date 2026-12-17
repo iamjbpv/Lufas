@@ -482,6 +482,8 @@ function partNode(m, part) {
     if (part.type === 'text' && !part.synthetic) return el('div', { textContent: part.text });
     // Sent by the check-work plugin, not by the user.
     if (part.type === 'text' && part.text.startsWith('Lufas check:')) return el('p', { className: 'meta note', textContent: 'Lufas asked the AI to check its work.' });
+    if (part.type === 'text' && part.text.startsWith('Lufas help:')) return el('p', { className: 'meta note', textContent: 'The AI was stuck, so Lufas gave it a new start with what went wrong.' });
+    if (part.type === 'text' && part.text.startsWith('Lufas report:')) return el('p', { className: 'meta note', textContent: 'The AI got stuck again, so Lufas asked it to say what works and what does not.' });
     if (part.type === 'file' && /^data:image\//.test(part.url)) return el('img', { src: part.url, alt: part.filename || 'Attached picture' });
     const file = sentFile(part);
     if (file) return file;
@@ -895,11 +897,16 @@ function drawMeta() {
       last.metaNode.className = 'meta cut';
       last.metaNode.textContent = 'Paused, so the AI does not go round in circles: its memory filled up again right after a summary. Start a new chat and ask for one smaller part, or send "continue" to try again.';
     }
-    // The loop-stop plugin refused the same failing step a few times, and then stopped the chat.
+    // The loop-stop plugin refused the same failing step a few times, and then ended the attempt. Mostly it sends the
+    // AI a new start at once, and the next lines of the chat say so.
     const refused = p => p.type === 'tool' && String(p.state?.error).includes('Lufas refused this step');
-    if (last.info.error?.name === 'MessageAbortedError' && t.replies.reduce((n, m) => n + [...m.parts.values()].filter(e => refused(e.data)).length, 0) >= 3) {
+    const helped = /^Lufas (?:help|report):/, gotHelp = turn => has(turn?.asked, p => p.type === 'text' && p.synthetic && helped.test(p.text));
+    const again = () => last.metaNode.append(' · ', el('button', { type: 'button', className: 'showThinking', textContent: 'Try another way', onclick: () => sendText('Try it again in a really different way, and finish everything I asked for.') }));
+    if (has(t.asked, p => p.type === 'text' && p.synthetic && p.text.startsWith('Lufas report:')) && !last.info.error && n === turns.length - 1) again();
+    if (last.info.error?.name === 'MessageAbortedError' && !gotHelp(turns[n + 1]) && t.replies.reduce((n, m) => n + [...m.parts.values()].filter(e => refused(e.data)).length, 0) >= 3) {
       last.metaNode.className = 'meta cut';
-      last.metaNode.textContent = 'Stopped, because the AI kept trying a step that does not work. Tell it to use a different way, or ask for a smaller part.';
+      last.metaNode.textContent = 'Stopped, because the AI kept trying a step that does not work.';
+      if (n === turns.length - 1) again();
     }
     last.node.append(last.metaNode);
   }));
@@ -921,7 +928,11 @@ async function addPictures(files) {
       const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
       const canvas = el('canvas', { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) });
       canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      chat.pictures.push({ url: canvas.toDataURL('image/png'), name: (file.name || 'picture').replace(/\.\w+$/, '') + '.png' });
+      // The file for the AI to use in a page: the picture itself, or a smaller copy when it is too large for that.
+      const name = (file.name || 'picture').replace(/\.\w+$/, '');
+      const fits = /^image\/(png|jpeg|webp|gif)$/.exec(file.type)?.[1], own = fits && file.size <= 4 * 1024 * 1024;
+      const kept = own ? file : await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.9));
+      chat.pictures.push({ url: canvas.toDataURL('image/png'), name: `${name}.png`, file: kept, fileName: `${name}.${own ? fits.replace('jpeg', 'jpg') : 'jpg'}` });
       showError('');
     } catch { showError(`${file.name || 'That picture'} could not be opened.`); }
   }
@@ -1020,7 +1031,7 @@ async function send(force) {
         refreshSessions();
       }
     }
-    const ids = [...extra, ...await pictureParts3d(pictures), ...await fileParts(files, dir)];
+    const ids = [...extra, ...await pictureParts3d(pictures), ...await pictureFiles(pictures, dir), ...await fileParts(files, dir)];
     await api(`/session/${id}/prompt_async`, { model: { providerID: model.provider, modelID: model.id }, ...(planning ? { agent: 'planner' } : model.tools ? {} : { agent: 'chat' }), tools, parts: [
       ...(text ? [{ type: 'text', text }] : []),
       ...pictures.map(p => ({ type: 'file', mime: 'image/png', url: p.url, filename: p.name })),

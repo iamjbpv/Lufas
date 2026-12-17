@@ -1,10 +1,15 @@
 // A small AI often tries the same failing step again with a small change. opencode only notices steps that are
 // exactly the same. This counts steps that are alike: the third failure comes with advice, then with an order to
-// stop, and after that the step is refused. If the AI still goes on, the chat is stopped. The page tells the user.
+// stop, and after that the step is refused. If the AI still goes on, its turn is ended and Lufas helps it: it gets a
+// new start with what failed, the first sign of trouble and the words of the user. If it gets stuck again, it may only
+// tell the user in words what works and what does not. The user never has to find out what to type.
 // A step that works but gives exactly the same answer each time is also a loop: advice from 3, refused from 6.
 // The counting starts again when the user writes something.
 const ADVICE = 3, STOP = 5, REFUSE = 7, SAME = 6, END = 3; // END: refused steps before the chat is stopped
 const REFUSED = 'Lufas refused this step';
+const HELP = 'Lufas help:', REPORT = 'Lufas report:'; // chat.js knows these too
+const begins = (message, mark) => message.info.role === 'user' && message.parts.some(p => p.type === 'text' && p.synthetic && p.text.startsWith(mark));
+const ownText = ({ info, parts }) => info.role !== 'user' ? '' : parts.filter(p => p.type === 'text' && !p.synthetic).map(p => p.text).join('\n').trim();
 
 const READS = ['read', 'grep', 'glob', 'list', 'bash', 'artifact_read', 'browser_snapshot', 'browser_find', 'browser_evaluate', 'browser_console_messages'];
 const CHANGES = ['write', 'edit', 'artifact_create', 'artifact_update', 'artifact_board'];
@@ -43,7 +48,7 @@ function count(messages, note) {
   let fails = [], reads = new Map();
   for (const { info, parts } of messages) {
     if (info.role === 'user') {
-      if (parts.some(p => p.type === 'text' && !p.synthetic && p.text.trim())) { fails = []; reads = new Map(); }
+      if (ownText({ info, parts }) || begins({ info, parts }, HELP)) { fails = []; reads = new Map(); }
       continue;
     }
     for (const part of parts) {
@@ -54,11 +59,12 @@ function count(messages, note) {
         const step = look(tool, state.input);
         // It works now, so failures like it no longer count. One click that works says that clicking works.
         fails = fails.filter(f => !(sameWork(f.step, step) || (tool.startsWith('browser_') && f.step.tool === tool)));
-        if (CHANGES.includes(tool)) reads = new Map(); // now the same step can give another answer
+        if (CHANGES.includes(tool)) for (const read of reads.values()) { read.n = 0; read.refused = 0; read.changes++; } // now the same step can give another answer
         if (!READS.includes(tool)) continue;
         const key = keyOf(tool, state.input), before = reads.get(key);
-        const n = before?.output === state.output ? before.n + 1 : 1;
-        reads.set(key, { output: state.output, n, refused: 0 });
+        const same = before?.output === state.output, n = same ? before.n + 1 : 1, changes = same ? before.changes : 0;
+        reads.set(key, { output: state.output, n, changes, refused: 0 });
+        if (n === 1 && changes >= 2 && /^(?:bash|browser_)/.test(tool)) note(part, `\n\n[Lufas: you made ${changes} changes and this answer is still exactly the same. So your changes do not reach it. Perhaps an old copy of the program is still running, or the problem is in another place. Find that out first.]`);
         if (n >= ADVICE) note(part, `\n\n[Lufas: you got exactly this answer ${n} times. Nothing has changed. Do not read it again: use it, or try something else.]`);
         continue;
       }
@@ -67,37 +73,117 @@ function count(messages, note) {
       const known = refused && reads.get(keyOf(tool, state.input));
       if (known) { known.refused++; continue; }
       const n = fails.filter(f => alike(f.step, step)).length + 1;
-      fails.push({ step, refused });
+      fails.push({ step, refused, error: state.error || state.output });
       if (n >= ADVICE && !refused) note(part, advice(tool, n));
     }
   }
   return { fails, reads };
 }
 
+const short = (value, size) => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > size ? `${text.slice(0, size)}…` : text; };
+const toolParts = messages => messages.flatMap(m => m.info.role === 'assistant' ? m.parts.filter(p => p.type === 'tool') : []);
+
+// The first errors after the last change of a page. A stuck AI is often far away from the real cause by then.
+function firstSign(steps) {
+  const last = steps.findLastIndex(p => /^artifact_(?:create|update|board)$/.test(p.tool) && p.state.status === 'completed');
+  for (const { state } of steps.slice(last + 1)) {
+    const errors = [...new Set(String(state.output || '').match(/\[ERROR\][^\n]*/g) || [])];
+    if (errors.length) return errors.slice(0, 3).map(line => short(line, 220)).join('\n');
+  }
+  return '';
+}
+
+// What the AI gets for its new start.
+function helpText(messages, stuck) {
+  const from = messages.findLastIndex(m => ownText(m)), steps = toolParts(messages.slice(from + 1));
+  const done = steps.filter(p => CHANGES.includes(p.tool) && p.state.status === 'completed');
+  const changed = [...new Set(done.map(({ tool, state }) => state.input.filePath || /Artifact id: (\S+)/.exec(state.output || '')?.[1] && `artifact ${/Artifact id: (\S+)/.exec(state.output)[1]}` || tool))];
+  const sign = firstSign(steps);
+  return `${HELP} you were going round in circles, so Lufas ended that attempt. Start again with a clear head.\n\n`
+    + `This step did not help, and repeating it will not either:\n${stuck.tool} ${short(JSON.stringify(stuck.input), 400)}\nIt gave: ${short(stuck.answer, 400) || '(nothing)'}\n\n`
+    + (sign ? `The trouble began earlier. After your last change of the page, these errors showed first:\n${sign}\n\n` : '')
+    + (changed.length ? `What you changed so far: ${changed.slice(-8).join(', ')}\n\n` : '')
+    + `The user asked for this:\n"""\n${(from < 0 ? '' : ownText(messages[from])).slice(0, 3000)}\n"""\n\n`
+    + 'Do this now:\n'
+    + '1. Look at what is really there: read the artifact or file as it is now, and list the files it uses.\n'
+    + '2. Find the first thing that went wrong, not the last error. If you made something extra to get around it, such as a server or a test script, leave it and go back to the simple way.\n'
+    + '3. Fix that cause in a different way than before. A page in Artifacts needs no server: write the full path of each file or folder on this PC.\n'
+    + '4. Go through the words of the user point by point, do what is still missing, and check each point in the browser tools.\n'
+    + 'Then tell the user in a few sentences what works now, and say plainly what does not.';
+}
+const REPORT_TEXT = `${REPORT} you got stuck again, so this attempt ends here. Do not use any tools now. Answer the user in plain words, without code: `
+  + 'which points of their request are done, which are not, what the real cause seems to be, and the one thing you suggest to do next. Say only what you have really seen.';
+
+// After a new start, the repeated steps of the old attempt are left out. A small AI copies what it sees most.
+function leaveOutRepeats(messages) {
+  const help = messages.findLastIndex(m => begins(m, HELP));
+  if (help < 0) return;
+  const seen = new Set();
+  for (const message of messages.slice(messages.slice(0, help).findLastIndex(m => ownText(m)) + 1, help)) {
+    if (message.info.role !== 'assistant') continue;
+    message.parts = message.parts.filter(part => {
+      if (part.type !== 'tool') return true;
+      const { state, tool } = part, key = `${keyOf(tool, state.input)}${state.output || state.error}`;
+      if (String(state.error).includes(REFUSED) || /aborted/i.test(state.error || '') || seen.has(key)) return false;
+      return seen.add(key);
+    });
+  }
+}
+
+const helping = new Set(); // chats that get help at this moment
+
 export const LoopStop = async ({ client, directory }) => ({
   'experimental.chat.messages.transform': async (input, output) => {
+    leaveOutRepeats(output.messages);
     count(output.messages, ({ state }, text) => {
       const at = state.status === 'error' ? 'error' : 'output';
       if (typeof state[at] === 'string') state[at] += text;
     });
   },
   'tool.execute.before': async ({ tool, sessionID }, { args }) => {
-    let fails = [], reads = new Map();
-    const end = () => setTimeout(() => client.session.abort({ path: { id: sessionID }, query: { directory } }).catch(() => {}), 300);
+    const chat = { path: { id: sessionID }, query: { directory } };
+    let data = [], fails = [], reads = new Map();
     try {
-      const { data } = await client.session.messages({ path: { id: sessionID }, query: { directory } });
+      ({ data } = await client.session.messages(chat));
       ({ fails, reads } = count(data, () => {}));
     } catch { return; } // when it cannot tell, the step runs as usual
+    const asked = data.findLastIndex(m => m.info.role === 'user');
+
+    // Ends this attempt. The first time the AI gets a new start, the second time it may only report.
+    const end = async answer => {
+      if (helping.has(sessionID)) return;
+      helping.add(sessionID);
+      try {
+        const turn = data.slice(Math.max(0, data.findLastIndex(m => ownText(m))));
+        const text = turn.some(m => begins(m, REPORT)) ? '' : turn.some(m => begins(m, HELP)) ? REPORT_TEXT : helpText(data, { tool, input: args, answer });
+        await new Promise(done => setTimeout(done, 300));
+        await client.session.abort(chat);
+        for (let i = 0; text && i < 40; i++) {
+          await new Promise(done => setTimeout(done, 250));
+          const { data: status } = await client.session.status({ query: { directory } });
+          if (status?.[sessionID] && status[sessionID].type !== 'idle') continue;
+          const last = (await client.session.messages(chat)).data.map(m => m.info).filter(m => m.role === 'user').pop();
+          if (last.id !== data[asked].info.id) return; // the user wrote something in the meantime
+          await client.session.promptAsync({ ...chat, body: { model: last.model, agent: last.agent, parts: [{ type: 'text', synthetic: true, text }] } });
+          return;
+        }
+      } catch {} finally { helping.delete(sessionID); } // the chat stays stopped, and the page says why
+    };
+
+    if (asked >= 0 && begins(data[asked], REPORT)) {
+      if (toolParts(data.slice(asked)).filter(p => String(p.state.error).includes(REFUSED)).length >= END - 1) end();
+      throw new Error(`${REFUSED}, because this attempt has ended. Answer the user in words now, without tools.`);
+    }
     const again = reads.get(keyOf(tool, args));
     if (again?.n >= SAME - 1) {
-      if (again.refused >= END - 1) end();
+      if (again.refused >= END - 1) end(again.output);
       throw new Error(`${REFUSED}, because it gave exactly the same answer ${again.n} times. You already have that answer. Use it to fix the problem, or end your turn and tell the user in plain words what does not work.`);
     }
     const step = look(tool, args);
     // Only steps that do the same work. Another command that may give the same error can still run.
     const same = fails.filter(f => sameWork(f.step, step));
     if (same.length < REFUSE - 1) return;
-    if (same.filter(f => f.refused).length >= END - 1) end();
-    throw new Error(`${REFUSED}, because steps like it failed ${same.filter(f => !f.refused).length} times. End your turn now. Tell the user in plain words what does not work, what you tried, and what they can choose.`);
+    if (same.filter(f => f.refused).length >= END - 1) end(same.findLast(f => !f.refused)?.error);
+    throw new Error(`${REFUSED}, because steps like it failed ${same.filter(f => !f.refused).length} times. Look for the cause in another place, or end your turn and tell the user in plain words what does not work, what you tried, and what they can choose.`);
   },
 });

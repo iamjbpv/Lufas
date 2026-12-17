@@ -28,7 +28,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 - **Each chat has its own tabs.** You see only the apps and pages that belong to the open chat, by name.
 - **Send while it works.** You can write to the AI while it is busy. It reads your message after its current step.
 - **Dark and light.** Switch at the bottom of the chat list, or choose Auto to follow Windows.
-- **Files and pictures.** Add them with the + button, or drop or paste them. Large files are copied into an `attachments` folder in your project.
+- **Files and pictures.** Add them with the + button, or drop or paste them. Pictures and large files are copied into an `attachments` folder in your project.
 - **Several chats.** Keep separate sessions for different projects, search them and pin the ones you use most.
 - **A memory meter.** See how full a chat is before it runs out of room.
 

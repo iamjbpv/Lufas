@@ -140,10 +140,15 @@ const TOOLS = [
   },
 ];
 
-// Extra steps for 3D pages, given at the moment they matter.
+const lostNote = html => {
+  const lost = artifacts.lostFiles(html);
+  return lost.length ? `PROBLEM: these files are not in the folders that this page uses, so they will not show or play: ${lost.slice(0, 12).join(', ')}${lost.length > 12 ? ` and ${lost.length - 12} more` : ''}. Save them there, or begin them with the full path of the folder they are in, and update the artifact. ` : '';
+};
+
+// Extra steps, given at the moment they matter.
 function advice(a) {
-  const html = artifacts.readHtml(a.id, a.version) || '';
-  if (!/\bTHREE\./.test(html)) return '';
+  const html = artifacts.readHtml(a.id, a.version) || '', lost = lostNote(html);
+  if (lost || !/\bTHREE\./.test(html)) return lost;
   if (!/\bTHREE\.show\(/.test(html)) return 'PROBLEM: this page makes its own camera, lights or controls. Call artifact_guide_3d, then remove them, call THREE.show(group) instead and update the artifact. ';
   return "For this 3D model, run stage.check() in the browser tools and fix what it reports. Then run stage.view('front'), stage.view('left') and stage.view('top') with a screenshot of each. ";
 }
@@ -155,8 +160,10 @@ const size = i => `${Math.round(i.w)}x${Math.round(i.h)}`;
 function shownBoard(a, items) {
   const frames = items.filter(i => i.type === 'frame');
   const lost = artifacts.boardLinks(a.id);
+  const files = frames.map(f => lostNote(artifacts.readFrame(a.id, a.version, f.id) || '')).find(Boolean) || '';
   return `Version ${a.version} of "${a.title}" is now shown to the user. Items on the board:\n${describe(items)}\n`
     + (frames.length ? `Before you answer, open the frames you changed in the browser tools at the frame's size, take a screenshot and fix what is wrong: ${frames.map(f => `${f.title}: ${PAGE}${a.id}/${a.version}/${f.id}`).join(' , ')} . ` : '')
+    + files
     + (lost.length ? `These buttons open a screen that is not on the board yet: ${lost.map(l => `data-go="${l.to}" in "${l.from}"`).join(', ')}. Add those screens, or change the names. ` : '')
     + `Artifact id: ${a.id}`;
 }
@@ -175,8 +182,12 @@ const list = value => {
 // Local models sometimes send the list as text, or a single edit without the list.
 function readEdits(input) {
   let edits = input.edits ?? [{ old_text: input.old_text, new_text: input.new_text }];
-  if (typeof edits === 'string') { try { edits = JSON.parse(edits); } catch {} }
+  if (typeof edits === 'string') {
+    const [, only, frame] = /^([\s\S]*\])\s*<parameter=frame>\s*([\w-]+)/.exec(edits) || [null, edits]; // the next field got stuck to the list
+    try { edits = JSON.parse(only); if (frame) input.frame ??= frame; } catch {}
+  }
   if (edits && !Array.isArray(edits)) edits = [edits];
+  edits = edits?.map(e => ({ old_text: e?.old_text ?? e?.oldText ?? e?.oldString ?? e?.old_string, new_text: e?.new_text ?? e?.newText ?? e?.newString ?? e?.new_string }));
   if (!edits?.length || !edits.every(e => typeof e?.old_text === 'string' && typeof e?.new_text === 'string')) {
     throw new Error('"edits" must be a list, and each edit needs old_text and new_text.');
   }
@@ -233,7 +244,7 @@ async function call(name, input) {
     return `Step ${n} of ${plan.steps.length} is marked as ${input.status}. ${then} Artifact id: ${id}`;
   }
   if (name === 'update') {
-    const changed = artifacts.update(input.id, readEdits(input), input.frame);
+    const edits = readEdits(input), changed = artifacts.update(input.id, edits, input.frame);
     return changed.kind === 'board' ? shownBoard(changed, artifacts.readBoard(changed.id, changed.version).items) : shown(changed);
   }
   if (!input.id) {
@@ -246,7 +257,7 @@ async function call(name, input) {
   if (meta.kind === 'board' && !input.frame) return `Board "${meta.title}", version ${meta.version}:\n${describe(board.items)}`;
   const found = artifacts.readFrame(meta.id, meta.version, input.frame);
   if (found === null) throw new Error(`There is no filled frame with item id "${input.frame}".`);
-  const html = artifacts.shorten(found);
+  const html = artifacts.withPaths(artifacts.shorten(found));
   const notes = meta.kind === 'board' ? [] : board.items.filter(i => i.id !== 'main');
   return notes.length ? `${html}\n\n(End of the page. The user put these beside it on the canvas. They are not part of the HTML:)\n${describe(notes)}` : html;
 }

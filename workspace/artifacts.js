@@ -88,6 +88,29 @@ const shorten = html => html.replace(/data:image\/[\w.+-]+;base64,([A-Za-z0-9+/]
   return type ? keepPicture(bytes, type) : all;
 });
 
+// Where a kept picture, video, sound or folder came from. The AI always sees that path and not the short name, so it
+// finds its own text again, and files that were added to a folder later are taken with the next change.
+const WHERE = path.join(ROOT, '_where');
+function remember(name, from) {
+  fs.mkdirSync(WHERE, { recursive: true });
+  fs.writeFileSync(path.join(WHERE, `${name}.txt`), path.resolve(from).replace(/\\/g, '/'));
+}
+function cameFrom(name) {
+  try { const from = fs.readFileSync(path.join(WHERE, `${name}.txt`), 'utf8'); return fs.existsSync(from) ? from : ''; } catch { return ''; }
+}
+function withPaths(html) {
+  const folder = id => {
+    const from = cameFrom(id);
+    // When a file that the page uses is gone from the folder, the copy that was made earlier stays.
+    return from && Object.keys(readFolder(id) || {}).every(name => !html.includes(path.basename(name)) || fs.existsSync(path.join(from, name))) ? from : `folder:${id}`;
+  };
+  return html
+    // The address at which the browser shows a file.
+    .replace(/(?<=["'`(])http:\/\/(?:127\.0\.0\.1|localhost):\d+\/media\/([0-9a-f]{12})(\.[a-z0-9]{3,4})?(?=[\/"'`)])/g, (all, id, ext) => ext ? `media:${id}${ext}` : `folder:${id}`)
+    .replace(/(["'`]|\burl\(\s*)(?:picture|media):([0-9a-f]{12}\.[a-z0-9]{3,4})(?=["'`]|\s*\))/g, (all, before, name) => { const from = cameFrom(name); return from ? before + from : all; })
+    .replace(/(?<=["'`(])folder:([0-9a-f]{12})(?=[\/"'`]|\$\{)/g, (all, id) => folder(id));
+}
+
 // Finds the file the AI probably means by a short or wrong path. The AI's tools run in the project's folder.
 function likelyFile(name) {
   const parts = name.replace(/^file:\/+/i, '').replace(/^https?:\/\/[^/]*/i, '').replace(/[?#].*$/, '').split(/[\\/]+/).filter(part => part && !/^(?:\.\.?|[a-z]:)$/i.test(part));
@@ -120,6 +143,30 @@ function badMedia(html) {
     built: html.includes('folder:') ? [] : [...html.matchAll(BUILT)].map(m => m[0]),
   };
 }
+// A short path becomes the full path when it is clear which file or folder is meant.
+function fullPaths(html) {
+  const exact = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const name of new Set(badMedia(html).files)) {
+    if (/^(?:https?:)?\/\/(?!127\.0\.0\.1|localhost)/i.test(name)) continue; // another website
+    const file = likelyFile(name);
+    if (file) html = html.replace(new RegExp(`(["'\`(]\\s*)${exact(name)}(?=\\s*["'\`)])`, 'g'), (all, before) => before + file);
+  }
+  if (!new RegExp(`\\.(?:${IMAGES}|${PLAYS})\\b`, 'i').test(html)) return html;
+  return html.replace(/(?<=["'`])((?:\.{0,2}\/)?(?:\w[\w .-]*\/)+)(?=["'`]|\$\{)/g, all => {
+    const folder = likelyFile(all);
+    try { return folder && filesIn(folder).length ? `${folder}/` : all; } catch { return all; }
+  });
+}
+
+// Files that a page names but that are not in its folders. They would stay empty without any message.
+function lostFiles(html) {
+  const lists = [...html.matchAll(FOLDER_NAME)].map(([, id]) => Object.keys(readFolder(id) || {}));
+  if (!lists.length) return [];
+  const have = new Set(lists.flat().map(name => path.basename(name).toLowerCase()));
+  const named = [...html.matchAll(new RegExp(`(?<!\\bdownload\\s*[=:,(]\\s*)(["'\`])([^"'\`\\n/\\\\:<>$]+\\.(?:${IMAGES}|${PLAYS}))\\1`, 'gi'))].map(m => m[2]);
+  return [...new Set(named)].filter(name => !have.has(name.toLowerCase()));
+}
+
 // before: the page as it was. What was already there does not stop another change.
 function checkMedia(html, before = '') {
   const now = badMedia(html), old = badMedia(before);
@@ -140,21 +187,23 @@ function checkMedia(html, before = '') {
 }
 
 // The full path of a picture file becomes a short name. Only real pictures are taken.
-const PATH = String.raw`(?:file:\/{2,3})?([a-z]:[\\/][^"'<>|*?\r\n]+?\.(?:jpe?g|png|webp|gif))`;
-const PICTURE_PATH = new RegExp(String.raw`(\bsrc\s*=\s*|\burl\(\s*)?(["'])${PATH}\2|(\burl\(\s*)${PATH}(?=\s*\))`, 'gi');
+const PATH = String.raw`(?:file:\/{2,3})?([a-z]:[\\/][^"'<>|*?\r\n` + '`' + String.raw`]+?\.(?:jpe?g|png|webp|gif))`;
+const PICTURE_PATH = new RegExp(String.raw`(\bsrc\s*=\s*|\burl\(\s*)?(["'` + '`' + String.raw`])${PATH}\2|(\burl\(\s*)${PATH}(?=\s*\))`, 'gi');
 const takeFiles = html => html.replace(PICTURE_PATH, (all, before, quote = '', quoted, url, bare) => {
   const used = before || url, where = quoted || bare;
   const fail = reason => { throw new Error(`The picture ${where} ${reason} Nothing was changed.`); };
   let name = where.replace(/\\\\/g, '\\');
   if (!fs.existsSync(name)) { try { name = decodeURIComponent(name); } catch {} }
   if (!fs.existsSync(name)) {
-    const file = likelyFile(where);
-    return used || file ? fail(`was not found. ${file ? `Use ${file} instead.` : 'Check the path.'}`) : all;
+    name = likelyFile(where);
+    if (!name) return used ? fail('was not found. Check the path.') : all;
   }
   if (fs.statSync(name).size > MAX_PICTURE) fail('is larger than 4 MB. Save a copy that is at most 1600 pixels wide and use that.');
   const bytes = fs.readFileSync(name), type = pictureType(bytes);
   if (!type) fail('is not a real picture file. The download may have saved an error page.');
-  return `${used || ''}${quote}${keepPicture(bytes, type)}${quote}`;
+  const kept = keepPicture(bytes, type);
+  remember(kept.split(':')[1], name);
+  return `${used || ''}${quote}${kept}${quote}`;
 });
 
 /* Videos and sounds */
@@ -192,11 +241,13 @@ const takeMedia = html => html.replace(MEDIA_PATH, (all, quote, where) => {
   const fail = reason => { throw new Error(`The file ${where} ${reason} Nothing was changed.`); };
   let name = where.replace(/\\\\/g, '\\');
   if (!fs.existsSync(name)) { try { name = decodeURIComponent(name); } catch {} }
-  if (!fs.existsSync(name)) { const file = likelyFile(where); fail(`was not found. ${file ? `Use ${file} instead.` : 'Check the path.'}`); }
+  if (!fs.existsSync(name)) name = likelyFile(where) || fail('was not found. Check the path.');
   if (!new RegExp(`\\.(?:${PLAYS})$`, 'i').test(name)) fail('is a kind that cannot play here. Use an .mp4, .webm, .mp3, .wav or .ogg file.');
   if (fs.statSync(name).size > MAX_MEDIA) fail('is larger than 300 MB. Use a shorter or smaller copy.');
   if (!isMedia(name)) fail('is not a real video or sound file. The download may have saved an error page.');
-  return `${quote}${keepMedia(name)}${quote}`;
+  const kept = keepMedia(name);
+  remember(kept.split(':')[1], name);
+  return `${quote}${kept}${quote}`;
 });
 
 function checkMediaNames(html) {
@@ -274,6 +325,7 @@ const takeFolders = html => html.replace(FOLDER_PATH, (all, where, slash, goesOn
   const text = JSON.stringify(list), id = crypto.createHash('sha256').update(text).digest('hex').slice(0, 12);
   fs.mkdirSync(FOLDERS, { recursive: true });
   fs.writeFileSync(path.join(FOLDERS, `${id}.json`), text);
+  remember(id, folder);
   return `folder:${id}${slash ? '/' : ''}`;
 });
 
@@ -333,7 +385,7 @@ const withPictures = html => html.replace(PICTURE, (all, name) => {
 });
 
 function checkHtml(html, before) {
-  html = takeFolders(html);
+  html = takeFolders(fullPaths(withPaths(html)));
   checkFolders(html);
   checkMedia(html, before);
   html = useLocalThree(takeMedia(takeFiles(shorten(html))));
@@ -362,12 +414,18 @@ function update(id, edits, frame) {
   const items = meta.kind === 'board' ? readItems(meta, meta.version) : null;
   const target = items && items.find(i => i.id === frame && i.type === 'frame');
   if (items && !target) throw new Error(`Say which frame to change. Frames on this board: ${items.filter(i => i.type === 'frame').map(i => `${i.id} (${i.title})`).join(', ') || 'none'}.`);
-  let html = shorten((items ? target.html || '' : readHtml(id, meta.version)).replace(/\r\n/g, '\n'));
-  const before = html;
+  const before = shorten((items ? target.html || '' : readHtml(id, meta.version)).replace(/\r\n/g, '\n'));
+  let html = withPaths(before);
   edits.forEach(({ old_text: oldText, new_text: newText }, n) => {
     const fail = reason => { throw new Error(`Edit ${n + 1} of ${edits.length}: ${reason} Nothing was changed.`); };
-    const find = shorten(oldText.replace(/\r\n/g, '\n'));
+    let find = withPaths(shorten(oldText.replace(/\r\n/g, '\n')));
     if (!find) fail('old_text is empty. Copy the exact text to replace.');
+    // Small differences in spaces, in the slashes of a path and in & do not matter, when only one place fits.
+    if (!html.includes(find)) {
+      const loose = find.trim().split(/(\s+|\\{2}|[\\/]|&amp;|&)/).map(bit => /^\s+$/.test(bit) ? '\\s+' : /^[\\/]+$/.test(bit) ? '(?:\\\\{1,2}|/)' : /^&/.test(bit) ? '&(?:amp;)?' : bit.replace(/[.*+?^${}()|[\]]/g, '\\$&')).join('');
+      const fits = loose.length < 200000 ? [...html.matchAll(new RegExp(loose, 'g'))] : [];
+      if (fits.length === 1) [find] = fits[0];
+    }
     const count = html.split(find).length - 1;
     if (count === 0) fail('old_text was not found. Read the artifact and copy the text exactly.');
     if (count > 1) fail(`old_text appears ${count} times. Include more surrounding text so it appears once.`);
@@ -646,4 +704,4 @@ function modelFile(id, version) {
   return name && fs.existsSync(file(id, name)) ? file(id, name) : null;
 }
 
-module.exports = { mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };
+module.exports = { mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, withPaths, lostFiles, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };

@@ -79,6 +79,27 @@ function fileNodes() {
   });
 }
 
+const fullPath = (dir, saved) => `${dir}/${saved}`.replace(/\\/g, '/');
+async function saveFile(dir, name, body) {
+  const res = await fetch(`/api/attach?${new URLSearchParams({ directory: dir, name })}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${name}: ${data.error || 'could not be saved.'}`);
+  return data.file;
+}
+
+// The AI sees an attached picture in the message. To use it in a page it also needs the file.
+async function pictureFiles(pictures, dir) {
+  const parts = [];
+  for (const p of pictures) {
+    if (!p.file) continue;
+    if (p.savedIn !== dir) {
+      try { Object.assign(p, { saved: await saveFile(dir, p.fileName, p.file), savedIn: dir }); } catch { continue; } // it still goes along in the message
+    }
+    parts.push({ type: 'text', synthetic: true, text: `The attached picture ${JSON.stringify(p.name)} is saved as ${JSON.stringify(fullPath(dir, p.saved))}. To show it in a page, write exactly that path.` });
+  }
+  return parts;
+}
+
 // Small text files go along in the message. Others are saved in the project for the AI to open.
 async function fileParts(files, dir) {
   const parts = [];
@@ -91,12 +112,9 @@ async function fileParts(files, dir) {
       continue;
     }
     if (f.savedIn !== dir) {
-      const res = await fetch(`/api/attach?${new URLSearchParams({ directory: dir, name: f.name })}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f.file });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(`${f.name}: ${data.error || 'could not be saved.'}`);
-      Object.assign(f, { saved: data.file, savedIn: dir });
+      Object.assign(f, { saved: await saveFile(dir, f.name, f.file), savedIn: dir });
     }
-    parts.push({ type: 'text', synthetic: true, text: `The user attached a file. It is saved in the project as ${JSON.stringify(f.saved)}.` });
+    parts.push({ type: 'text', synthetic: true, text: `The user attached a file. It is saved as ${JSON.stringify(fullPath(dir, f.saved))}.${/\.(?:mp4|webm|mov|m4v|mp3|wav|ogg|m4a|jpe?g|png|webp|gif)$/i.test(f.saved) ? ' To show or play it in a page, write exactly that path.' : ''}` });
   }
   return parts;
 }
