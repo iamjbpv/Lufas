@@ -78,6 +78,7 @@ async function until(url, child, log, name) {
 async function startAll() {
   fs.mkdirSync(DATA, { recursive: true });
   prepare();
+  try { require(path.join(HOME, 'workspace', 'strata.js')).addToMenu(settings().LUFAS_CONFIG); } catch (error) { console.error(error); } // the other models still work
   // When Lufas already runs, for example from start.cmd, this window only shows it.
   const [hasEngine, hasPage] = await Promise.all([answers(`${ENGINE}/session`), answers(`${PAGE}/`)]);
   if (!hasEngine) {

@@ -47,5 +47,7 @@ if defined HAVE_CHAT (
     node "%~dp0workspace\server.js"
     exit /b
 )
+rem Puts the models that Strata has in the menu.
+node "%~dp0workspace\strata.js"
 if not defined HAVE_PAGE start "" /b node "%~dp0workspace\server.js"
 "%APP%" serve --port 5160

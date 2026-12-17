@@ -432,7 +432,7 @@ async function anyBusy() {
 const addModel = chatModels.create({
   port: PORT,
   ollama: OLLAMA, opencode: OPENCODE, readGpu: models3d.readGpu, anyBusy, prepare: qwen4.prepare, unloadStrata: qwen4.unload, cardTaken: models3d.cardTaken,
-  builtIn: () => strata.models().map(id => ({ id, name: 'Qwen 4 Uncensored', tools: true, pictures: true, rating: 'good', menuId: id, mine: false, builtIn: true })),
+  builtIn: () => strata.list().map(({ id, name, pictures }) => ({ id, name, tools: true, pictures, rating: 'good', menuId: id, mine: false, builtIn: true })),
 });
 
 // The "Add a model" window. Only this page may send it.
@@ -455,7 +455,7 @@ async function prepareModel(req, res) {
     await addModel.wake();
     if (model && !(await listModels()).includes(model)) return sendJson(res, 409, { error: 'Ollama does not have this model anymore. Choose another one, or get it back with Add a model.' });
   }
-  await qwen4.prepare(provider);
+  await qwen4.prepare(provider, model);
   sendJson(res, 200, {});
 }
 
@@ -466,7 +466,7 @@ const revived = { ollama: [], strata: [] }; // when each was started again
 const reviving = new Set();
 async function revive(chat, dir) {
   const messages = await opencode(`/session/${chat}/message`, dir);
-  const provider = messages.filter(m => m.info.role === 'user').pop()?.info.model?.providerID;
+  const { providerID: provider, modelID } = messages.filter(m => m.info.role === 'user').pop()?.info.model || {};
   if (!revived[provider] || reviving.has(provider) || models3d.cardTaken()) return;
   // Something is really wrong when it keeps stopping. Then the user decides.
   revived[provider] = revived[provider].filter(time => Date.now() - time < 10 * 60000);
@@ -479,7 +479,7 @@ async function revive(chat, dir) {
       await addModel.wake();
     } else {
       revived.strata.push(Date.now());
-      await qwen4.prepare('strata');
+      await qwen4.prepare('strata', modelID);
     }
   } finally { reviving.delete(provider); }
 }

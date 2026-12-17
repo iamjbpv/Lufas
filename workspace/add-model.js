@@ -107,12 +107,12 @@ function drawHere(state) {
   if (state.off) return [drawOff(state), state.local.length ? el('ul', { className: 'models' }, ...state.local.map(hereRow)) : null, state.local.some(m => m.sizes) ? sizeNote() : null];
   if (!state.local.length) return [el('p', { className: 'note', textContent: 'No models yet. Get one on the Download tab.' })];
   return [drawPc(state), el('ul', { className: 'models' }, ...state.local.map(hereRow)), state.local.some(m => m.sizes) ? sizeNote() : null,
-    el('p', { className: 'note', textContent: 'Lufas looks in Ollama on this PC. Adding a model you already have downloads nothing.' })];
+    el('p', { className: 'note', textContent: 'Lufas looks in Ollama and Strata on this PC. Adding a model you already have downloads nothing. A new model in Strata is in the menu after you restart Lufas.' })];
 }
 
 function hereRow(model) {
   const skills = model.tools ? `Uses tools${model.pictures ? ', reads pictures' : ''}` : 'Cannot use tools, so it can only talk';
-  const about = model.builtIn ? 'Built in. Uses tools, reads pictures' : `${model.size} GB. ${skills}`;
+  const about = model.builtIn ? `Runs in Strata. ${skills}` : `${model.size} GB. ${skills}`;
   if (adder.confirm === model.id) {
     return el('li', { className: 'sure' }, el('p', {}, el('b', { textContent: `Remove ${model.name}?` }), ' Deleting its files frees space, and you would have to download it again.'),
       buttons(button('Keep it', () => { adder.confirm = ''; drawAdder(); }), button(`Delete its files (${model.size} GB)`, () => actAdder('remove', { id: model.menuId, files: true })),
