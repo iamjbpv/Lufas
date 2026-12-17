@@ -19,6 +19,7 @@ const plain = name => name.replace(/:latest$/, '');
 const ourName = name => (OURS + plain(name).toLowerCase().replace(/[^a-z0-9.]+/g, '-')).slice(0, 80);
 const readConfig = () => JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
 const inMenu = provider => { try { return Object.keys(readConfig().provider?.[provider]?.models || {}); } catch { return []; } };
+const modelsOf = provider => { try { return Object.entries(readConfig().provider?.[provider]?.models || {}); } catch { return []; } };
 const readList = () => JSON.parse(fs.readFileSync(LIST, 'utf8'));
 
 // Turns what people paste (a page address or a command) into a name Ollama understands.
@@ -203,7 +204,10 @@ function create(deps) {
   // Several pages may ask at once, so they share one answer.
   async function state() {
     reading ||= readState().finally(() => { reading = null; });
-    return { ...await reading, job, waiting: later, companies: online.companies().map(c => ({ ...c, added: inMenu(online.PREFIX + c.id) })) };
+    return { ...await reading, job, waiting: later, companies: online.companies().map(c => {
+      const models = modelsOf(online.PREFIX + c.id);
+      return { ...c, added: models.map(([id]) => id), models: models.map(([id, m]) => ({ id, name: m.name, free: !m.cost?.input && !m.cost?.output && !/price not known/.test(m.name) })) };
+    }) };
   }
 
   /* Looking up a model that is not on this PC */
@@ -468,8 +472,8 @@ function create(deps) {
 
   /* Online models */
 
-  // Adding a model restarts the engine's settings, which would cut off an answer. So during a chat it waits here.
-  let later = [], watching = false; // later: { company, model, name, error }
+  // Adding or removing a model restarts the engine's settings, which would cut off an answer. So during a chat it waits here.
+  let later = [], watching = false; // later: { company, model, name, out, error }, where out means remove
   const isLater = (company, model) => item => item.company === company && (!model || item.model === model);
   const notLater = (company, model) => { later = later.filter(item => !isLater(company, model)(item)); };
 
@@ -479,11 +483,11 @@ function create(deps) {
     const name = Object.values(online.settings(company, model, deps.port))[0].models[model].name;
     notLater(company, model);
     if (!await deps.anyBusy()) return putOnline(company, model);
-    later.push({ company, model, name, error: '' });
-    if (!watching) addLater();
+    later.push({ company, model, name, out: false, error: '' });
+    if (!watching) doLater();
   }
 
-  async function addLater() {
+  async function doLater() {
     watching = true;
     let quiet = 0;
     while (later.some(item => !item.error)) {
@@ -493,7 +497,7 @@ function create(deps) {
       if (quiet < 2) continue;
       const item = later.find(i => !i.error);
       if (!item) break;
-      try { await putOnline(item.company, item.model); later = later.filter(i => i !== item); } catch (error) { item.error = error.message; }
+      try { await (item.out ? takeOnline : putOnline)(item.company, item.model); later = later.filter(i => i !== item); } catch (error) { item.error = error.message; }
     }
     watching = false;
   }
@@ -507,9 +511,21 @@ function create(deps) {
   async function removeOnline(company, model) {
     online.companyOf(company);
     const provider = online.PREFIX + company;
+    const cancelled = model && later.some(item => isLater(company, model)(item) && !item.error);
     notLater(company, model);
-    if (!(model ? inMenu(provider).includes(model) : inMenu(provider).length)) return;
-    await checkIdle();
+    if (cancelled || !(model ? inMenu(provider).includes(model) : inMenu(provider).length)) return;
+    if (model && await deps.anyBusy()) {
+      later.push({ company, model, name: readConfig().provider[provider].models[model].name, out: true, error: '' });
+      if (!watching) doLater();
+      return;
+    }
+    if (!model) await checkIdle();
+    await takeOnline(company, model);
+  }
+
+  async function takeOnline(company, model) {
+    const provider = online.PREFIX + company;
+    if (model && !inMenu(provider).includes(model)) return;
     await takeOut(config => {
       if (model) delete config.provider[provider].models[model];
       if (model && Object.keys(config.provider[provider].models).length) return;
