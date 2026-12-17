@@ -40,16 +40,19 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 
 ### Speed on this PC
 
-| | Qwen 4 35B A3B | Qwen 3.6 (default) |
-|---|---|---|
-| **Runs through** | Strata, with MTP on | Ollama |
-| **Version** | `gsq-rco-iq3_xxs`, about 3-bit, uncensored | `qwen3.6`, 23 GB |
-| **Typical speed** | **209 tokens a second** | **53 tokens a second** |
-| **Most replies** | 163 to 287 | 35 to 59 |
-| **In long chats** (64K and more) | 201 | Not measured |
-| **Measured on** | 460 replies, 1,660,639 tokens | 45 replies, 111,884 tokens |
+| | Qwen 4 35B A3B (now) | Qwen 4 35B A3B (before) | Qwen 3.6 (default) |
+|---|---|---|---|
+| **Context size** | **128K** | 64K | 64K |
+| **Typical speed** | **202 tokens a second** | 212 tokens a second | 53 tokens a second |
+| **Most replies** | 177 to 244 | 161 to 291 | 35 to 59 |
+| **Wait for the first word** | 3.7 s | 3.3 s | 6.3 s |
+| **Measured on** | 100 replies, 355,336 tokens | 363 replies, 1,307,047 tokens | 45 replies, 111,884 tokens |
+| **Runs through** | Strata, with MTP on | Strata, with MTP on | Ollama |
+| **Version** | `gsq-rco-iq3_xxs`, about 3-bit, uncensored | the same | `qwen3.6`, 23 GB |
 
-These come from real building chats on this PC, from 15 to 17 December 2026. They count every reply of 300 tokens or more, thinking included, from its first word to its last. Typical is the middle reply, and "most replies" leaves out the slowest and fastest 10%. The wait before the first word is not included: typically 3.6 seconds for Qwen 4 and 6.3 seconds for Qwen 3.6.
+The longest chat measured at 128K held 111,000 tokens. You can change the context size in **Add a model**.
+
+These come from real building chats on this PC, from 15 to 17 December 2026. They count every reply of 300 tokens or more, thinking included, from its first word to its last. Typical is the middle reply, and "most replies" leaves out the slowest and fastest 10%.
 
 The installer sets up Qwen 3.6 with Ollama. It does not install Strata or Qwen 4. Smaller PCs need a smaller model: see [Use another model](#use-another-model).
 
