@@ -88,6 +88,57 @@ const shorten = html => html.replace(/data:image\/[\w.+-]+;base64,([A-Za-z0-9+/]
   return type ? keepPicture(bytes, type) : all;
 });
 
+// Finds the file the AI probably means by a short or wrong path. The AI's tools run in the project's folder.
+function likelyFile(name) {
+  const parts = name.replace(/^file:\/+/i, '').replace(/^https?:\/\/[^/]*/i, '').replace(/[?#].*$/, '').split(/[\\/]+/).filter(part => part && !/^(?:\.\.?|[a-z]:)$/i.test(part));
+  const home = process.cwd();
+  let places = [home];
+  try { places.push(...fs.readdirSync(path.join(home, 'apps'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => path.join(home, 'apps', d.name))); } catch {}
+  for (let n = 0; n < parts.length; n++) {
+    const found = places.map(place => path.join(place, ...parts.slice(n))).filter(file => fs.existsSync(file));
+    if (found.length) return found.length === 1 ? found[0].replace(/\\/g, '/') : '';
+  }
+  return '';
+}
+
+// What can never show in an artifact: a picture, video or sound without its full path, and video code.
+// Only with a slash or in src, so a name for a download, such as 'drawing.png', is left alone.
+const STRING = String.raw`(["'` + '`' + String.raw`])((?:(?!\1)[^\n<>{}|*])*?[\\/](?:(?!\1)[^\n<>{}|*])*?\.(?:EXT)(?:[?#](?:(?!\1)[^\s])*)?)\1`;
+const IN_SRC = String.raw`\b(?:src|poster)\s*=\s*(["'])((?:(?!\1)[^\n<>{}|*])+?\.(?:EXT)(?:[?#](?:(?!\1)[^\s])*)?)\1`;
+const IN_URL = String.raw`\burl\((\s*)([^\s"'()]+?\.(?:EXT))\s*\)`;
+const IMAGES = 'jpe?g|png|webp|gif', PLAYS = 'mp4|webm|mov|m4v|ogv|mp3|wav|ogg|m4a', MEDIA = `${PLAYS}|mkv|avi|wmv|flac`;
+const namesIn = (html, kinds, sources) => sources.flatMap(source => [...html.matchAll(new RegExp(source.replace('EXT', kinds), 'gi'))].map(m => m[2]));
+// Pictures whose address is put together in the script, such as 'images/' + name + '.jpg'.
+const BUILT = new RegExp(String.raw`(["'])(?:(?!\1)[^\n])*[\\/]\1\s*\+[^;\n]{1,80}?\+\s*(["'])\.(?:${IMAGES}|${MEDIA})\2` + '|`[^`\\n]*[\\\\/][^`\\n]*\\$\\{[^`\\n]*\\}[^`\\n]*\\.(?:' + `${IMAGES}|${MEDIA}` + ')`', 'gi');
+
+function badMedia(html) {
+  const full = /^(?:file:\/+)?[a-z]:[\\/]/i;
+  return {
+    code: [...html.matchAll(/data:video\/[\w.+-]+;base64,[A-Za-z0-9+/]{8}/gi)].map(m => m[0]),
+    files: [...namesIn(html, IMAGES, [STRING, IN_SRC, IN_URL]), ...namesIn(html, MEDIA, [STRING, IN_SRC])]
+      .filter(name => !full.test(name) && !/^(?:data|blob|picture|media|folder):/i.test(name) && !inFolders(html, name)),
+    built: html.includes('folder:') ? [] : [...html.matchAll(BUILT)].map(m => m[0]),
+  };
+}
+// before: the page as it was. What was already there does not stop another change.
+function checkMedia(html, before = '') {
+  const now = badMedia(html), old = badMedia(before);
+  const added = kind => [...new Set(now[kind])].filter(name => !old[kind].includes(name));
+  const [code, files, built] = ['code', 'files', 'built'].map(added);
+  if (code.length) {
+    throw new Error('A video cannot be put in the page as base64. Save the video file on this PC and write its full path, such as <video src="C:/folder/clip.mp4" controls>. Lufas plays it from there. Nothing was changed.');
+  }
+  if (files.length) {
+    const shown = files.slice(0, 8).map(name => { const file = likelyFile(name); return file ? `${name} -> ${file}` : name; });
+    throw new Error(`These files would not show, because an artifact needs the full path of a picture, video or sound file on this PC: ${shown.join(' , ')}${files.length > 8 ? ` , and ${files.length - 8} more in the same way` : ''}. `
+      + `${shown.some(line => line.includes(' -> ')) ? 'Use the path after each arrow. ' : `Save the file first. This project is in ${process.cwd().replace(/\\/g, '/')} . `}Never use base64. Nothing was changed.`);
+  }
+  if (built.length) {
+    throw new Error(`The page puts the addresses of pictures or videos together in its script (${built[0].slice(0, 100)}), and those never show in an artifact. Write the full path of every file as complete text instead, such as `
+      + `const IMG = { amber: "${process.cwd().replace(/\\/g, '/')}/apps/my-app/images/amber.jpg" }, or begin with the full path of the folder. Lufas puts the files in. Nothing was changed.`);
+  }
+}
+
 // The full path of a picture file becomes a short name. Only real pictures are taken.
 const PATH = String.raw`(?:file:\/{2,3})?([a-z]:[\\/][^"'<>|*?\r\n]+?\.(?:jpe?g|png|webp|gif))`;
 const PICTURE_PATH = new RegExp(String.raw`(\bsrc\s*=\s*|\burl\(\s*)?(["'])${PATH}\2|(\burl\(\s*)${PATH}(?=\s*\))`, 'gi');
@@ -96,12 +147,176 @@ const takeFiles = html => html.replace(PICTURE_PATH, (all, before, quote = '', q
   const fail = reason => { throw new Error(`The picture ${where} ${reason} Nothing was changed.`); };
   let name = where.replace(/\\\\/g, '\\');
   if (!fs.existsSync(name)) { try { name = decodeURIComponent(name); } catch {} }
-  if (!fs.existsSync(name)) return used ? fail('was not found. Check the path.') : all;
+  if (!fs.existsSync(name)) {
+    const file = likelyFile(where);
+    return used || file ? fail(`was not found. ${file ? `Use ${file} instead.` : 'Check the path.'}`) : all;
+  }
   if (fs.statSync(name).size > MAX_PICTURE) fail('is larger than 4 MB. Save a copy that is at most 1600 pixels wide and use that.');
   const bytes = fs.readFileSync(name), type = pictureType(bytes);
   if (!type) fail('is not a real picture file. The download may have saved an error page.');
   return `${used || ''}${quote}${keepPicture(bytes, type)}${quote}`;
 });
+
+/* Videos and sounds */
+
+// Like pictures, a page only holds a short name, such as media:0123456789ab.mp4. The file is copied here, and
+// server.js plays it from /media/. It never goes into the page itself, because one video can be hundreds of MB.
+const MEDIA_DIR = path.join(ROOT, '_media');
+const MEDIA_NAME = new RegExp(String.raw`media:([0-9a-f]{12}\.(?:${PLAYS}))`, 'g');
+const MAX_MEDIA = 300 * 1024 * 1024;
+const MAX_INSIDE = 60 * 1024 * 1024; // all of them together, in a page the user downloads
+const MEDIA_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4' };
+
+function isMedia(name) {
+  const bytes = Buffer.alloc(12), fd = fs.openSync(name, 'r');
+  try { fs.readSync(fd, bytes, 0, 12, 0); } finally { fs.closeSync(fd); }
+  const start = bytes.toString('latin1', 0, 4);
+  return /^(?:ftyp|moov|mdat|wide|free|skip)$/.test(bytes.toString('latin1', 4, 8)) || bytes.readUInt32BE(0) === 0x1a45dfa3
+    || start === 'OggS' || (start === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WAVE') || start.startsWith('ID3') || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
+}
+
+function keepMedia(name) {
+  const hash = crypto.createHash('sha256'), part = Buffer.alloc(4 * 1024 * 1024), fd = fs.openSync(name, 'r');
+  try { for (let size; (size = fs.readSync(fd, part, 0, part.length, null)) > 0;) hash.update(part.subarray(0, size)); } finally { fs.closeSync(fd); }
+  const kept = `${hash.digest('hex').slice(0, 12)}${path.extname(name).toLowerCase()}`, to = path.join(MEDIA_DIR, kept);
+  if (!fs.existsSync(to)) {
+    fs.mkdirSync(MEDIA_DIR, { recursive: true });
+    fs.copyFileSync(name, `${to}.tmp`);
+    fs.renameSync(`${to}.tmp`, to);
+  }
+  return `media:${kept}`;
+}
+
+const MEDIA_PATH = new RegExp(String.raw`(["'])(?:file:\/{2,3})?([a-z]:[\\/][^"'<>|*?\r\n]+?\.(?:${MEDIA}))\1`, 'gi');
+const takeMedia = html => html.replace(MEDIA_PATH, (all, quote, where) => {
+  const fail = reason => { throw new Error(`The file ${where} ${reason} Nothing was changed.`); };
+  let name = where.replace(/\\\\/g, '\\');
+  if (!fs.existsSync(name)) { try { name = decodeURIComponent(name); } catch {} }
+  if (!fs.existsSync(name)) { const file = likelyFile(where); fail(`was not found. ${file ? `Use ${file} instead.` : 'Check the path.'}`); }
+  if (!new RegExp(`\\.(?:${PLAYS})$`, 'i').test(name)) fail('is a kind that cannot play here. Use an .mp4, .webm, .mp3, .wav or .ogg file.');
+  if (fs.statSync(name).size > MAX_MEDIA) fail('is larger than 300 MB. Use a shorter or smaller copy.');
+  if (!isMedia(name)) fail('is not a real video or sound file. The download may have saved an error page.');
+  return `${quote}${keepMedia(name)}${quote}`;
+});
+
+function checkMediaNames(html) {
+  for (const [, name] of html.matchAll(MEDIA_NAME)) {
+    if (!fs.existsSync(path.join(MEDIA_DIR, name))) throw new Error(`There is no video or sound called media:${name}. Use the full path of the file. Nothing was changed.`);
+  }
+}
+
+// The file and its type, for server.js.
+function mediaFile(name) {
+  const at = path.join(MEDIA_DIR, name);
+  return /^[0-9a-f]{12}\.[a-z0-9]{3,4}$/.test(name) && fs.existsSync(at) ? { file: at, type: MEDIA_TYPES[name.split('.')[1]] } : null;
+}
+
+// For a page that is shown: the address of each file. For a download: the files themselves, as far as they fit.
+const withMedia = (html, address) => html.replace(MEDIA_NAME, (all, name) => address + name).replace(FOLDER_NAME, (all, id) => address + id);
+function withMediaInside(html) {
+  html = withFoldersInside(html);
+  const inside = new Map();
+  let total = 0;
+  for (const [, name] of html.matchAll(MEDIA_NAME)) {
+    const found = !inside.has(name) && mediaFile(name);
+    if (!found || (total += fs.statSync(found.file).size) > MAX_INSIDE) continue;
+    inside.set(name, `data:${found.type};base64,${fs.readFileSync(found.file).toString('base64')}`);
+  }
+  return html.replace(MEDIA_NAME, (all, name) => inside.get(name) || all);
+}
+
+/* Folders */
+
+// A page may name a folder once, such as "D:/trip/photos/", and put the file names behind it in its script. The
+// folder becomes a short name, such as folder:0123456789ab. Its pictures, videos and sounds are copied as they are
+// now, and a list of them is kept here. server.js shows only the files in that list.
+const FOLDERS = path.join(ROOT, '_folders');
+const FOLDER_NAME = /folder:([0-9a-f]{12})/g;
+const FOLDER_PATH = /(?<=["'`(])(?:file:\/{2,3})?([a-z]:[\\/][^"'`<>|*?\r\n${}]*?)([\\/]*)(?=["'`]|(\$\{))/gi;
+const FEW = 60; // files that are all taken. From a larger folder, only the files that the page names
+const SHOWS = new RegExp(`\\.(?:${IMAGES}|${PLAYS})$`, 'i');
+
+// The files in a folder and in the folders in it.
+function filesIn(folder, deep = 2, inside = '', found = []) {
+  for (const entry of fs.readdirSync(path.join(folder, inside), { withFileTypes: true })) {
+    if (found.length > 5000) break;
+    const name = `${inside}${entry.name}`;
+    if (entry.isFile() && SHOWS.test(name)) found.push(name);
+    else if (entry.isDirectory() && deep > 0 && !/^(?:\.|node_modules$)/.test(entry.name)) { try { filesIn(folder, deep - 1, `${name}/`, found); } catch {} }
+  }
+  return found;
+}
+
+const takeFolders = html => html.replace(FOLDER_PATH, (all, where, slash, goesOn) => {
+  const fail = reason => { throw new Error(`The folder ${where} ${reason} Nothing was changed.`); };
+  const folder = where.replace(/\\\\/g, '\\');
+  if (!/[\\/]./.test(folder)) return all; // a whole drive
+  let isFolder = false;
+  try { isFolder = fs.statSync(folder).isDirectory(); } catch {
+    const file = slash || goesOn ? likelyFile(where) : '';
+    return file || goesOn ? fail(`was not found. ${file ? `Use ${file} instead.` : 'Check the path.'}`) : all;
+  }
+  if (!isFolder) return all;
+  const names = filesIn(folder), list = {};
+  let total = 0;
+  for (const name of names) {
+    const named = html.includes(path.basename(name)), file = path.join(folder, name), { size } = fs.statSync(file);
+    if (names.length > FEW && !named) continue;
+    const picture = !new RegExp(`\\.(?:${PLAYS})$`, 'i').test(name);
+    if (size > (picture ? MAX_PICTURE : MAX_MEDIA)) { if (named) fail(`has ${name}, which is larger than ${picture ? '4 MB. Save a copy that is at most 1600 pixels wide' : '300 MB. Use a smaller copy'}.`); continue; }
+    if (picture) {
+      const bytes = fs.readFileSync(file), type = pictureType(bytes);
+      if (type) { list[name] = keepPicture(bytes, type); total += size; }
+    } else if (isMedia(file)) list[name] = keepMedia(file);
+  }
+  if (!Object.keys(list).length) return goesOn ? fail('has no pictures, videos or sounds in it. Check the path.') : all;
+  if (total > 4 * MAX_PICTURES) fail('has more than 64 MB of pictures. Put only the ones for this page in a folder, at most 1600 pixels wide.');
+  const text = JSON.stringify(list), id = crypto.createHash('sha256').update(text).digest('hex').slice(0, 12);
+  fs.mkdirSync(FOLDERS, { recursive: true });
+  fs.writeFileSync(path.join(FOLDERS, `${id}.json`), text);
+  return `folder:${id}${slash ? '/' : ''}`;
+});
+
+function readFolder(id) {
+  try { return JSON.parse(fs.readFileSync(path.join(FOLDERS, `${id}.json`), 'utf8')); } catch { return null; }
+}
+function checkFolders(html) {
+  for (const [, id] of html.matchAll(FOLDER_NAME)) if (!readFolder(id)) throw new Error(`There is no folder called folder:${id}. Use the full path of the folder. Nothing was changed.`);
+}
+// Whether a short path, such as images/amber.jpg, is in a folder of this page.
+function inFolders(html, name) {
+  name = name.replace(/^(?:\.?\/)+/, '');
+  return [...html.matchAll(FOLDER_NAME)].some(([, id]) => Object.hasOwn(readFolder(id) || {}, name));
+}
+
+// The file and its type, for server.js.
+function folderFile(id, name) {
+  const list = readFolder(id) || {};
+  const key = Object.keys(list).find(k => k.toLowerCase() === name.replace(/^\/+/, '').toLowerCase());
+  const [kind, kept] = key ? list[key].split(':') : [];
+  if (kind === 'media') return mediaFile(kept);
+  const at = kept && path.join(PICTURES, kept);
+  return at && fs.existsSync(at) ? { file: at, type: `image/${kept.endsWith('jpg') ? 'jpeg' : kept.split('.')[1]}` } : null;
+}
+
+// For a page that the user downloads: the files go along, and a small script puts them in their places.
+function withFoldersInside(html) {
+  const all = {};
+  let total = 0;
+  for (const id of new Set([...html.matchAll(FOLDER_NAME)].map(m => m[1]))) {
+    for (const name of Object.keys(readFolder(id) || {})) {
+      const found = html.includes(path.basename(name)) || html.includes(path.parse(name).name) ? folderFile(id, name) : null;
+      if (!found || (total += fs.statSync(found.file).size) > MAX_INSIDE) continue;
+      all[`folder:${id}/${name}`] = `data:${found.type};base64,${fs.readFileSync(found.file).toString('base64')}`;
+    }
+  }
+  if (!Object.keys(all).length) return html;
+  const script = `<script>(() => { const files = ${JSON.stringify(all)};
+const put = e => { for (const a of ['src', 'poster']) { const v = e.getAttribute && e.getAttribute(a); if (v && files[v]) e.setAttribute(a, files[v]); } };
+new MutationObserver(list => { for (const m of list) { put(m.target); for (const n of m.addedNodes) { put(n); if (n.querySelectorAll) n.querySelectorAll('[src],[poster]').forEach(put); } } })
+  .observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'poster'] }); })()</script>`;
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, head => head + script) : html.replace(/^(\s*<!doctype[^>]*>)?/i, start => start + script);
+}
 
 function checkPictures(html) {
   let total = 0;
@@ -117,14 +332,18 @@ const withPictures = html => html.replace(PICTURE, (all, name) => {
   try { return `data:image/${name.endsWith('jpg') ? 'jpeg' : name.split('.')[1]};base64,${fs.readFileSync(path.join(PICTURES, name)).toString('base64')}`; } catch { return all; }
 });
 
-function checkHtml(html) {
-  html = useLocalThree(takeFiles(shorten(html)));
+function checkHtml(html, before) {
+  html = takeFolders(html);
+  checkFolders(html);
+  checkMedia(html, before);
+  html = useLocalThree(takeMedia(takeFiles(shorten(html))));
   checkPictures(html);
+  checkMediaNames(html);
   if (!html.trim()) throw new Error('The page is empty.');
   if (Buffer.byteLength(html) > MAX_SIZE) throw new Error('The page is larger than 2 MB. Make it smaller.');
   return html;
 }
-const save = (meta, html) => writeVersion(meta, `v${meta.version}.html`, checkHtml(html));
+const save = (meta, html, before) => writeVersion(meta, `v${meta.version}.html`, checkHtml(html, before));
 
 function newMeta(title) {
   title = title.trim().replace(/\s+/g, ' ').slice(0, 100) || 'Untitled';
@@ -144,6 +363,7 @@ function update(id, edits, frame) {
   const target = items && items.find(i => i.id === frame && i.type === 'frame');
   if (items && !target) throw new Error(`Say which frame to change. Frames on this board: ${items.filter(i => i.type === 'frame').map(i => `${i.id} (${i.title})`).join(', ') || 'none'}.`);
   let html = shorten((items ? target.html || '' : readHtml(id, meta.version)).replace(/\r\n/g, '\n'));
+  const before = html;
   edits.forEach(({ old_text: oldText, new_text: newText }, n) => {
     const fail = reason => { throw new Error(`Edit ${n + 1} of ${edits.length}: ${reason} Nothing was changed.`); };
     const find = shorten(oldText.replace(/\r\n/g, '\n'));
@@ -154,8 +374,8 @@ function update(id, edits, frame) {
     const at = html.indexOf(find);
     html = html.slice(0, at) + newText + html.slice(at + find.length);
   });
-  if (!items) return save(next(meta), html);
-  target.html = checkHtml(html);
+  if (!items) return save(next(meta), html, before);
+  target.html = checkHtml(html, before);
   return writeItems(next(meta), items);
 }
 
@@ -289,7 +509,7 @@ function board({ id, title, items = [], remove = [] }) {
     const wanted = SIZES[raw.screen];
     if (type === 'frame' && wanted) [given.w, given.h] = wanted;
     if (known) {
-      const html = raw.html ? checkHtml(String(raw.html)) : known.html;
+      const html = raw.html ? checkHtml(String(raw.html), known.html) : known.html;
       if (type === 'text' && given.text !== undefined) {
         Object.assign(given, textSize(given.text, known.size));
         if (known.y < 0) given.y = known.y + known.h - given.h; // a heading grows upwards, away from the frames
@@ -426,4 +646,4 @@ function modelFile(id, version) {
   return name && fs.existsSync(file(id, name)) ? file(id, name) : null;
 }
 
-module.exports = { boardLinks, shorten, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };
+module.exports = { mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };

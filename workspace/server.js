@@ -190,7 +190,9 @@ async function listModels() {
 // no access to this page. The outer page also stops them from opening other sites.
 const ARTIFACT_CSP = "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'unsafe-inline' blob: "
   + `http://127.0.0.1:${ARTIFACT_PORT}/lib/; `
-  + "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-src about: blob:; form-action 'none'; base-uri 'none'; "
+  + "style-src 'unsafe-inline'; img-src data: blob: "
+  + `http://127.0.0.1:${ARTIFACT_PORT}/media/; font-src data:; media-src data: blob: http://127.0.0.1:${ARTIFACT_PORT}/media/; `
+  + " frame-src about: blob:; form-action 'none'; base-uri 'none'; "
   + `frame-ancestors http://127.0.0.1:${ARTIFACT_PORT} http://127.0.0.1:${PORT} http://localhost:${PORT}`;
 const VIEWER_CSP = `default-src 'none'; script-src http://127.0.0.1:${ARTIFACT_PORT}/viewer.js; style-src 'unsafe-inline'; frame-src http://127.0.0.1:${ARTIFACT_PORT}/page/; connect-src http://127.0.0.1:${ARTIFACT_PORT}/board/; `
   + `base-uri 'none'; frame-ancestors http://127.0.0.1:${PORT} http://localhost:${PORT}`;
@@ -232,9 +234,43 @@ async function boardRequest(req, res, id, version) {
   } catch { if (!res.headersSent) sendJson(res, 400, { error: 'Not saved' }); }
 }
 
+// A video or sound in an artifact. The player asks for parts, so the user can jump to any moment.
+function sendMedia(req, res, found) {
+  if (!found) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('File not found'); }
+  const size = fs.statSync(found.file).size;
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  let from = 0, to = size - 1;
+  if (asked && (asked[1] || asked[2])) {
+    from = asked[1] ? Number(asked[1]) : Math.max(0, size - Number(asked[2]));
+    if (asked[1] && asked[2]) to = Math.min(to, Number(asked[2]));
+    if (from > to) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+  }
+  const part = from > 0 || to < size - 1 || Boolean(asked);
+  res.writeHead(part ? 206 : 200, {
+    'Content-Type': found.type,
+    'Content-Length': to - from + 1,
+    'Accept-Ranges': 'bytes',
+    ...part && { 'Content-Range': `bytes ${from}-${to}/${size}` },
+    'Cache-Control': 'max-age=3600',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  const file = fs.createReadStream(found.file, { start: from, end: to });
+  file.on('error', () => res.destroy());
+  res.on('close', () => file.destroy());
+  file.pipe(res);
+}
+
 const artifactServer = http.createServer((req, res) => {
   const boardMatch = /^\/board\/([a-z0-9-]+)\/(\d{1,6})$/.exec(req.url);
   if (boardMatch && req.headers.host === ARTIFACT_HOST) return boardRequest(req, res, boardMatch[1], Number(boardMatch[2]));
+  const media = /^\/media\/([0-9a-f]{12}\.[a-z0-9]{3,4})$/.exec(req.url);
+  if (media && req.method === 'GET' && req.headers.host === ARTIFACT_HOST) return sendMedia(req, res, artifacts.mediaFile(media[1]));
+  const inFolder = /^\/media\/([0-9a-f]{12})\/([^?#]+)/.exec(req.url);
+  if (inFolder && req.method === 'GET' && req.headers.host === ARTIFACT_HOST) {
+    let name = '';
+    try { name = decodeURIComponent(inFolder[2]); } catch {}
+    return sendMedia(req, res, artifacts.folderFile(inFolder[1], name));
+  }
   if (req.method === 'GET' && req.headers.host === `127.0.0.1:${ARTIFACT_PORT}` && req.url === '/viewer.js') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     return res.end(fs.readFileSync(path.join(__dirname, 'viewer.js')));
@@ -263,11 +299,12 @@ const artifactServer = http.createServer((req, res) => {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
   });
-  res.end(view ? fs.readFileSync(path.join(__dirname, 'viewer.html')) : withHelper(artifacts.withModel(match[2], html)));
+  res.end(view ? fs.readFileSync(path.join(__dirname, 'viewer.html')) : withHelper(artifacts.withMedia(artifacts.withModel(match[2], html), `http://${ARTIFACT_HOST}/media/`)));
 });
 
 // A downloaded page carries its own copy of three.js and the 3D file reader, so it works anywhere.
 function sendPage(res, html, name) {
+  html = artifacts.withMediaInside(html);
   res.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Disposition': `attachment; filename="${name}"`,

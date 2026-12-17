@@ -6,7 +6,7 @@ const path = require('path');
 const readline = require('readline');
 const artifacts = require('./artifacts.js');
 
-const PHOTO = ' For a photo or picture, write the full path of its file, such as <img src="C:/folder/photo.jpg">. Never use base64';
+const PHOTO = ' For a picture, video or sound, write the full path of its file, such as <img src="C:/folder/photo.jpg"> or <video src="C:/folder/clip.mp4" controls>. Never a short path, and never base64';
 const text = description => ({ type: 'string', description });
 const TOOLS = [
   {

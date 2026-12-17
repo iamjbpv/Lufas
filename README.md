@@ -20,7 +20,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 - **Add the models you want.** Use one already on your PC, download one that suits your graphics card, or connect an online one with your own key. Switch between them from a menu: see [Add a model](#add-a-model).
 - **Its own window.** Open Lufas with its desktop icon. It starts and stops everything for you. If Ollama closes, Lufas starts it again when a chat needs it, and the AI goes on with its work.
 - **Builds and edits real projects.** The AI reads your files, writes code, runs commands and fixes its mistakes.
-- **Artifacts.** Plans, designs, charts, small games and 3D scenes open beside the chat. Move around, zoom, leave notes, go back to older versions, view the code or download them. Each chat shows only its own artifacts. **Your library** lists all of them and takes you to the chat that made one. Press **Play** to use a board of screens like an app: one screen at a time, with buttons that open the next one.
+- **Artifacts.** Plans, designs, charts, small games and 3D scenes open beside the chat, with photos, videos and sounds from your PC. Move around, zoom, leave notes, go back to older versions, view the code or download them. Each chat shows only its own artifacts. **Your library** lists all of them and takes you to the chat that made one. Press **Play** to use a board of screens like an app: one screen at a time, with buttons that open the next one.
 - **Plan first.** Switch it on, and the AI writes a plan instead of building. It cannot change files or run commands until you press **Start building**. Then each step is ticked after the AI has tested it.
 - **Optional 3D AI.** Turn a picture into a detailed 3D model. It is off until you choose one: see [3D models](#3d-models).
 - **A real browser you share with the AI.** It is built into the Lufas window. Ask the AI to open a page, then click, scroll or type in it yourself. Drag its tabs into any order. What the AI looks up on its own stays in the background, and **Show AI's pages** brings it up.
@@ -128,7 +128,7 @@ Open the AI menu in the message box and press **Add a model…** It has three ta
 |---|---|---|
 | **On this PC** | Models Ollama already has. Nothing is downloaded | Free |
 | **Download** | A model suggested for your graphics card, or any other from Ollama or Hugging Face, such as `gemma4:12b` | Free |
-| **Online** | Models from OpenRouter, Anthropic, OpenAI or Google, with your own key | You pay that company directly |
+| **Online** | Models from OpenRouter, Anthropic, OpenAI, Google, DeepSeek, Z.AI (GLM) or NVIDIA, with your own key | You pay that company directly. NVIDIA is a free trial with limits, for testing and not for private files |
 
 The menu also has free online models from opencode, which need no key.
 

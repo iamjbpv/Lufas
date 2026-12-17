@@ -75,6 +75,21 @@ OpenCode has its own "plan" agent, but our settings allow file edits everywhere,
 
 Rule: check whether OpenCode can already do something before building it.
 
+### Help for small local models (added)
+OpenCode is made for any model. Small models on a PC need more help, so Lufas adds these plugins in `config/opencode/plugin`. They use OpenCode's own plugin points and do not change OpenCode.
+
+| Plugin | What it does |
+|---|---|
+| `save-memory.js` | Leaves out the code of pictures and files, and lines that repeat, so they do not fill the chat's memory |
+| `loop-stop.js` | Counts steps that fail in the same way: advice after 3, an order to stop after 5, refused from 7, and then the chat is stopped |
+| `better-summary.js` | Keeps the user's own words under each summary, and tells the AI to mark guesses as guesses |
+| `check-work.js` | Sends the AI back once if it changed a page or code and did not look at it. Not when the user said "don't test" |
+| `own-files.js` | Keeps the AI out of the program of Lufas and the saved artifacts, and says which tool to use instead |
+| `summary-loop.js` | Pauses the AI when its memory is full again right after a summary |
+| `tool-text.js` | Lets the AI try again when it wrote a tool call as normal text |
+
+The AI also gets to see every screenshot it takes (`workspace/browser-tools.js`), and an artifact can play videos and sounds from this PC, up to 300 MB each.
+
 ## 4. Telling the truth
 
 | State | Meaning | How it looks |

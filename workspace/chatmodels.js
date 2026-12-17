@@ -203,7 +203,7 @@ function create(deps) {
   // Several pages may ask at once, so they share one answer.
   async function state() {
     reading ||= readState().finally(() => { reading = null; });
-    return { ...await reading, job, companies: online.companies().map(c => ({ ...c, added: inMenu(online.PREFIX + c.id) })) };
+    return { ...await reading, job, waiting: later, companies: online.companies().map(c => ({ ...c, added: inMenu(online.PREFIX + c.id) })) };
   }
 
   /* Looking up a model that is not on this PC */
@@ -468,10 +468,38 @@ function create(deps) {
 
   /* Online models */
 
+  // Adding a model restarts the engine's settings, which would cut off an answer. So during a chat it waits here.
+  let later = [], watching = false; // later: { company, model, name, error }
+  const isLater = (company, model) => item => item.company === company && (!model || item.model === model);
+  const notLater = (company, model) => { later = later.filter(item => !isLater(company, model)(item)); };
+
   async function addOnline(company, model) {
+    model = String(model);
     if (!online.hasKey(company)) throw new Error('Enter your key first.');
-    const provider = online.settings(company, String(model), deps.port);
-    await checkIdle();
+    const name = Object.values(online.settings(company, model, deps.port))[0].models[model].name;
+    notLater(company, model);
+    if (!await deps.anyBusy()) return putOnline(company, model);
+    later.push({ company, model, name, error: '' });
+    if (!watching) addLater();
+  }
+
+  async function addLater() {
+    watching = true;
+    let quiet = 0;
+    while (later.some(item => !item.error)) {
+      await wait(2000);
+      // Twice in a row, because a chat can go on by itself right after an answer, such as to check its work.
+      quiet = await deps.anyBusy().catch(() => true) ? 0 : quiet + 1;
+      if (quiet < 2) continue;
+      const item = later.find(i => !i.error);
+      if (!item) break;
+      try { await putOnline(item.company, item.model); later = later.filter(i => i !== item); } catch (error) { item.error = error.message; }
+    }
+    watching = false;
+  }
+
+  async function putOnline(company, model) {
+    const provider = online.settings(company, model, deps.port);
     await tellOpencode({ enabled_providers: [...new Set([...(readConfig().enabled_providers || []), ...Object.keys(provider)])], provider });
   }
 
@@ -479,7 +507,8 @@ function create(deps) {
   async function removeOnline(company, model) {
     online.companyOf(company);
     const provider = online.PREFIX + company;
-    if (!inMenu(provider).length) return;
+    notLater(company, model);
+    if (!(model ? inMenu(provider).includes(model) : inMenu(provider).length)) return;
     await checkIdle();
     await takeOut(config => {
       if (model) delete config.provider[provider].models[model];

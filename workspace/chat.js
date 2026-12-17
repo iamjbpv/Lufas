@@ -95,7 +95,7 @@ async function loadChat() {
     setStatus(status[id] || { type: 'idle' });
     // Carry on with the model this chat used last.
     const last = messages.filter(m => m.info.role === 'user').pop()?.info;
-    const used = last?.model?.modelID;
+    const used = last?.model?.modelID && `${last.model.providerID}/${last.model.modelID}`;
     setPlanFirst(last?.agent === 'planner');
     if (used) { chat.model = used; drawModels(); }
     drawAll();
@@ -107,18 +107,22 @@ async function loadChat() {
 
 /* Choosing a model */
 
-const currentModel = () => chat.models.find(m => m.id === chat.model);
+// Two companies can have the same model, so chat.model holds both: online-nvidia/z-ai/glm-5.3-flash.
+// Before version 0.1.3 it was only the model.
+const currentModel = () => chat.models.find(m => m.key === chat.model) || chat.models.find(m => m.id === chat.model);
 const isOnline = m => m.provider !== 'ollama' && m.provider !== 'strata';
+const hasKey = m => m.provider.startsWith('online-'); // with the user's own key
+const isPaid = m => hasKey(m) && !m.free;
+const companyOf = m => m.provider === 'opencode' ? 'opencode' : m.company;
 // From opencode's privacy page, December 2026: these may use chats to improve the model.
-const isPaid = m => m.provider.startsWith('online-'); // with the user's own key
-const learns = m => isOnline(m) && !isPaid(m) && /^(big-pickle|iceman|flint|tidepool)/.test(m.id);
+const learns = m => isOnline(m) && !hasKey(m) && /^(big-pickle|iceman|flint|tidepool)/.test(m.id);
 const isInstalled = m => isOnline(m) || !chat.installed || chat.installed.includes(m.id);
 
 async function loadModels() {
   try {
     const [{ providers }, config] = await Promise.all([api('/config/providers'), api('/config')]);
     chat.models = providers.flatMap(p => Object.values(p.models).map(m => ({
-      id: m.id, provider: p.id, company: p.name, name: m.name, limit: m.limit.context,
+      key: `${p.id}/${m.id}`, id: m.id, provider: p.id, company: p.name, free: !m.cost?.input && !m.cost?.output && !/price not known/.test(m.name), name: m.name, limit: m.limit.context,
       pictures: Boolean(m.capabilities?.input?.image), tools: m.capabilities?.toolcall !== false, isDefault: config.model === `${p.id}/${m.id}`,
     })));
     chat.hasPlanner = Boolean(config.agent?.planner);
@@ -137,23 +141,24 @@ async function loadInstalled() {
 
 function drawModels() {
   if (!chat.models.length) return;
-  if (!currentModel() || (currentModel().provider === 'strata' && !isInstalled(currentModel()))) chat.model = (chat.models.find(m => m.isDefault && isInstalled(m)) || chat.models.find(m => !isOnline(m) && isInstalled(m)) || chat.models.find(m => !isOnline(m)) || chat.models[0]).id;
+  if (!currentModel() || (currentModel().provider === 'strata' && !isInstalled(currentModel()))) chat.model = (chat.models.find(m => m.isDefault && isInstalled(m)) || chat.models.find(m => !isOnline(m) && isInstalled(m)) || chat.models.find(m => !isOnline(m)) || chat.models[0]).key;
   const uncensored = m => /uncensored/i.test(m.name);
   const groups = [
     ['Local (on this PC)', m => !isOnline(m) && !uncensored(m)],
     ['Local, uncensored', m => !isOnline(m) && uncensored(m)],
     ['Online, paid with your key', isPaid],
-    ['Online, free', m => isOnline(m) && !isPaid(m) && !learns(m)],
+    ['Online, free with your key', m => hasKey(m) && m.free],
+    ['Online, free', m => isOnline(m) && !hasKey(m) && !learns(m)],
     ['Online, free, may learn from your chats', learns],
   ];
-  const nameOf = m => isOnline(m) && !isPaid(m) ? m.name.replace(/ Free$/, '') : m.name;
+  const nameOf = m => isOnline(m) && m.free ? m.name.replace(/ (?:Free|\(free\))$/i, '') : m.name;
   $('modelMenu').replaceChildren(...groups.flatMap(([label, test]) => {
     // Qwen 4 needs its own program, so it is only listed on a PC that has it.
     const options = chat.models.filter(m => test(m) && (m.provider !== 'strata' || isInstalled(m))).map(m => {
-      const note = !isInstalled(m) ? chat.ollamaOff || 'Not installed' : !m.tools ? 'Chat only' : m.pictures ? '' : 'No pictures';
-      const option = el('button', { type: 'button', className: 'choice', disabled: !isInstalled(m), onclick: () => { closeMenus(true); useModel(m.id); } },
+      const note = !isInstalled(m) ? chat.ollamaOff || 'Not installed' : [isOnline(m) && companyOf(m), !m.tools ? 'Chat only' : !m.pictures && 'No pictures'].filter(Boolean).join(' · ');
+      const option = el('button', { type: 'button', className: 'choice', disabled: !isInstalled(m), onclick: () => { closeMenus(true); useModel(m.key); } },
         el('span', { textContent: nameOf(m) }), note ? el('small', { textContent: note }) : null);
-      if (m.id === chat.model) option.setAttribute('aria-current', 'true');
+      if (m === currentModel()) option.setAttribute('aria-current', 'true');
       return option;
     });
     return options.length ? [el('p', { className: 'menuTitle', textContent: label }), ...options] : [];
@@ -163,7 +168,7 @@ function drawModels() {
     $('modelMenu').append(el('button', { type: 'button', id: 'addModel', className: 'choice', onclick: openAdder }, el('span', { id: 'addModelText', textContent: addLineText() })));
     $('addModel').dataset.icon = 'plus';
   }
-  $('modelName').textContent = `${isOnline(currentModel()) ? 'Online' : 'Local'}: ${nameOf(currentModel())}`;
+  $('modelName').textContent = `${isOnline(currentModel()) ? `Online, ${companyOf(currentModel())}` : 'Local'}: ${nameOf(currentModel())}`;
   $('model').title = `AI model. ${$('modelName').textContent}`;
   chat.canPlan = chat.hasPlanner && currentModel().tools; // planning needs tools
   setPlanFirst(chat.wantsPlan);
@@ -171,8 +176,8 @@ function drawModels() {
   drawUsage();
 }
 
-function useModel(id) {
-  chat.model = localStorage.model = id;
+function useModel(key) {
+  chat.model = localStorage.model = key;
   showError('');
   drawModels();
 }
@@ -181,7 +186,7 @@ function drawOnline() {
   const model = currentModel();
   $('onlineNote').hidden = !model || !isOnline(model);
   if (!model) return;
-  $('onlineNote').textContent = (isPaid(model) ? `You pay ${model.company} for this model. Your` : 'Online model: your') + ' messages, and any files and pictures the AI reads, are sent to an outside service. '
+  $('onlineNote').textContent = (isPaid(model) ? `You pay ${model.company} for this model.` : `Free online model from ${companyOf(model)}.`) + ' Your messages, and any files and pictures the AI reads, are sent to an outside service. '
     + (learns(model) ? 'They may be kept and used to improve the model. ' : '') + 'Do not use it for private things.';
 }
 
@@ -475,6 +480,8 @@ function stepTotals(parts) {
 function partNode(m, part) {
   if (m.info.role === 'user') {
     if (part.type === 'text' && !part.synthetic) return el('div', { textContent: part.text });
+    // Sent by the check-work plugin, not by the user.
+    if (part.type === 'text' && part.text.startsWith('Lufas check:')) return el('p', { className: 'meta note', textContent: 'Lufas asked the AI to check its work.' });
     if (part.type === 'file' && /^data:image\//.test(part.url)) return el('img', { src: part.url, alt: part.filename || 'Attached picture' });
     const file = sentFile(part);
     if (file) return file;
@@ -887,6 +894,12 @@ function drawMeta() {
     if (last.info.summary === true && !last.info.error && has(t.asked, p => p.type === 'compaction' && p.auto) && !has(turns[n + 1]?.asked, p => p.metadata?.compaction_continue)) {
       last.metaNode.className = 'meta cut';
       last.metaNode.textContent = 'Paused, so the AI does not go round in circles: its memory filled up again right after a summary. Start a new chat and ask for one smaller part, or send "continue" to try again.';
+    }
+    // The loop-stop plugin refused the same failing step a few times, and then stopped the chat.
+    const refused = p => p.type === 'tool' && String(p.state?.error).includes('Lufas refused this step');
+    if (last.info.error?.name === 'MessageAbortedError' && t.replies.reduce((n, m) => n + [...m.parts.values()].filter(e => refused(e.data)).length, 0) >= 3) {
+      last.metaNode.className = 'meta cut';
+      last.metaNode.textContent = 'Stopped, because the AI kept trying a step that does not work. Tell it to use a different way, or ask for a smaller part.';
     }
     last.node.append(last.metaNode);
   }));

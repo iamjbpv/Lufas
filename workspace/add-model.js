@@ -5,6 +5,7 @@ const adder = { state: null, tab: 'here', view: 'list', found: null, checking: f
 const RATINGS = { good: 'Runs well', slow: 'Slow', big: 'Too big', chat: 'Chat only' };
 const WORKING = ['download', 'setup', 'test', 'add'];
 const working = () => WORKING.includes(adder.state?.job?.step);
+const isWaiting = () => adder.state?.waiting.some(w => !w.error); // an online model that is added after the chat
 const inGB = bytes => (bytes / 1e9).toFixed(1).replace(/\.0$/, '');
 
 async function readAdder() {
@@ -15,11 +16,13 @@ async function readAdder() {
   clearTimeout(adder.timer);
   // Keep looking while something happens, also when the window is closed.
   if (working()) adder.timer = setTimeout(readAdder, 1000);
+  else if (isWaiting()) adder.timer = setTimeout(readAdder, 3000);
 }
 
 function takeAdder(state) {
-  const before = adder.state?.job;
+  const before = adder.state?.job, waited = adder.state?.waiting.length || 0;
   adder.state = state;
+  if (state.waiting.length < waited) loadModels();
   const { job } = state;
   if (job && !before && $('adder').open) adder.view = 'job';
   if (job?.step === 'done' && adder.finished !== job.id) { adder.finished = job.id; loadModels(); }
@@ -54,7 +57,8 @@ async function actAdder(action, body = {}) {
 
 function addLineText() {
   const job = adder.state?.job;
-  if (!job) return 'Add a model…';
+  const soon = adder.state?.waiting.find(w => !w.error);
+  if (!job) return soon ? `Adding ${soon.name} after the chat…` : 'Add a model…';
   if (job.step === 'download') return `Downloading ${job.name}, ${percent(job)}%`;
   if (WORKING.includes(job.step)) return `Adding ${job.name}…`;
   return job.step === 'done' ? 'Add a model…' : `${job.name} needs you`;
@@ -151,7 +155,8 @@ async function useNew(id) {
   drawAdder();
   for (let i = 0; i < 20; i++) {
     await loadModels();
-    if (chat.models.some(m => m.id === id)) { useModel(id); break; }
+    const added = chat.models.find(m => m.id === id && !isOnline(m));
+    if (added) { useModel(added.key); break; }
     await new Promise(done => setTimeout(done, 1000));
   }
   adder.busy = '';
@@ -176,16 +181,18 @@ function pickCompany(id) {
 function onlineRow(model, company) {
   const about = `${priceOf(model)}. ${model.tools ? `Uses tools${model.pictures ? ', reads pictures' : ''}` : 'Cannot use tools, so it can only talk'}`;
   const added = company.added.includes(model.id);
-  return el('li', {}, el('div', { className: 'what' }, el('b', { textContent: model.name }), el('small', { textContent: about })),
-    el('div', { className: 'do' }, button(added ? 'Remove' : 'Add', () => actAdder(added ? 'drop' : 'pick', { company: company.id, model: model.id }), { ariaLabel: `${added ? 'Remove' : 'Add'} ${model.name}` })));
+  const wait = adder.state.waiting.find(w => w.company === company.id && w.model === model.id);
+  const note = !wait ? null : el('small', { className: wait.error ? 'error' : 'soon', textContent: wait.error || 'A chat is working. This model is added by itself when the chat is finished.' });
+  return el('li', {}, el('div', { className: 'what' }, el('b', { textContent: model.name }), el('small', { textContent: about }), note),
+    el('div', { className: 'do' }, wait && !wait.error ? button('Cancel', () => actAdder('drop', { company: company.id, model: model.id }), { ariaLabel: `Do not add ${model.name}` }) : button(added ? 'Remove' : 'Add', () => actAdder(added ? 'drop' : 'pick', { company: company.id, model: model.id }), { ariaLabel: `${added ? 'Remove' : 'Add'} ${model.name}` })));
 }
 
 function drawOnlineTab({ companies }) {
   const company = companies.find(c => c.id === adder.company);
   const choose = el('select', { id: 'companyPick', disabled: Boolean(adder.busy), onchange: event => pickCompany(event.target.value) },
-    ...companies.map(c => new Option(`${c.name}${c.hasKey ? ' (key saved)' : ''}`, c.id, c.id === company.id, c.id === company.id)));
+    ...companies.map(c => new Option(`${c.name}${c.note ? ', free trial' : ''}${c.hasKey ? ' (key saved)' : ''}`, c.id, c.id === company.id, c.id === company.id)));
   const top = [
-    el('div', { className: 'notice' }, el('b', { textContent: 'Your messages leave this PC' }), el('p', {}, el('small', { textContent: 'They go to the company you choose, with the files and pictures the AI reads. You pay that company directly.' }))),
+    el('div', { className: 'notice' }, el('b', { textContent: 'Your messages leave this PC' }), el('p', {}, el('small', { textContent: company.note || 'They go to the company you choose, with the files and pictures the AI reads. You pay that company directly.' }))),
     el('div', { className: 'field' }, el('label', { htmlFor: 'companyPick', textContent: 'Company' }), choose),
   ];
   if (!company.hasKey) {
@@ -207,7 +214,7 @@ function drawOnlineTab({ companies }) {
   return [...top, saved,
     el('div', { className: 'field' }, el('label', { htmlFor: 'modelSearch', textContent: 'Models' }),
       el('input', { id: 'modelSearch', value: adder.search, placeholder: `Search ${models.length} models`, autocomplete: 'off', spellcheck: false, oninput: event => { adder.search = event.target.value; drawAdder(); } }),
-      el('small', { textContent: 'Prices are for a million tokens, about 750,000 words. Building an app can use several million, because each step sends the chat again.' })),
+      company.note ? null : el('small', { textContent: 'Prices are for a million tokens, about 750,000 words. Building an app can use several million, because each step sends the chat again.' })),
     found.length ? el('ul', { className: 'models' }, ...found.slice(0, 30).map(m => onlineRow(m, company))) : el('p', { className: 'note', textContent: 'No model has that name.' }),
     found.length > 30 ? el('p', { className: 'note', textContent: `${found.length - 30} more. Search to find them.` }) : null];
 }
