@@ -78,6 +78,20 @@
   addEventListener('keyup', e => { if (e.code === 'Space') tell({ shortcut: 'spaceUp' }); });
   addEventListener('blur', () => tell({ shortcut: 'spaceUp' }));
 
+  // Play mode: a button with data-go="Home" opens that screen, and these keys change or close the screen.
+  addEventListener('click', e => {
+    const link = e.target instanceof Element && e.target.closest('[data-go]');
+    if (!link || link.disabled) return;
+    e.preventDefault();
+    tell({ go: link.dataset.go });
+  });
+  addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    const key = { Escape: 'exit', ArrowRight: 'next', ArrowLeft: 'back' }[e.key];
+    const field = e.target instanceof Element && (e.target.isContentEditable || e.target.closest('input, textarea, select, audio, video'));
+    if (key && (key === 'exit' || !field)) tell({ key });
+  });
+
   // Tell the canvas how tall the page is.
   let queued = false;
   const measure = () => {

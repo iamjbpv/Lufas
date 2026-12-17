@@ -67,6 +67,17 @@ button.swatch { min-width: 24px; width: 24px; height: 24px; padding: 0; margin: 
 #message { position: absolute; left: 12px; top: 12px; z-index: 5; max-width: 55%; margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--panel); color: var(--dim); font-size: 13px; }
 :focus-visible { outline: 2px solid var(--pick); outline-offset: 1px; }
 
+/* Play: one screen at a time. The canvas moves out of sight, which pauses its pages but keeps their size. */
+body.playing #view { transform: translateX(-300vw); }
+body.playing > :is(#tools, #zoom, #props, #ask, #grab, #message) { display: none; }
+#play { --z: 1; position: fixed; inset: 0; z-index: 10; background: light-dark(#e9e9f1, #0e0e16); outline: none; }
+.screen { position: absolute; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #0002, 0 4px 24px #0003; transform-origin: 0 0; }
+.screen iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; color-scheme: light; }
+#playBar { left: 50%; bottom: 10px; max-width: calc(100% - 12px); transform: translateX(-50%); }
+#playName { min-width: 60px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; text-align: center; }
+#playBar button { padding: 0 10px; }
+#playBar button:disabled { opacity: .4; cursor: default; background: none; }
+
 #grab { position: absolute; inset: 0; z-index: 4; }
 body.drawing #grab { cursor: crosshair; }
 body.hand #grab { cursor: grab; }
@@ -79,6 +90,8 @@ body.panning #grab { cursor: grabbing; }
 <div id="grab" hidden></div>
 <p id="message" role="status" hidden></p>
 <div id="zoom" class="panel" role="toolbar" aria-label="Zoom">
+  <button type="button" id="playOpen" title="Show one screen at a time, full size">Play</button>
+  <span class="gap"></span>
   <button type="button" id="out" aria-label="Zoom out" title="Zoom out (Ctrl + scroll)">−</button>
   <button type="button" id="level" title="Zoom to 100% (Shift + 0)">100%</button>
   <button type="button" id="in" aria-label="Zoom in" title="Zoom in (Ctrl + scroll)">+</button>
@@ -103,6 +116,15 @@ body.panning #grab { cursor: grabbing; }
   <button type="button" data-tool="arrow" data-edit aria-label="Arrow" title="Arrow (A)"><svg viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9"/></svg></button>
   <span class="gap"></span>
   <button type="button" id="askOpen" title="Ask the AI to change this">Ask AI</button>
+</div>
+<div id="play" tabindex="-1" role="region" aria-label="Play" hidden>
+  <div id="playBar" class="panel" role="toolbar" aria-label="Play">
+    <button type="button" id="playBack" title="Screen before this one (Left arrow)">Back</button>
+    <span id="playName" role="status"></span>
+    <button type="button" id="playNext" title="Screen after this one (Right arrow)">Next</button>
+    <span class="gap"></span>
+    <button type="button" id="playExit" class="go" title="Back to the canvas (Esc)">Exit</button>
+  </div>
 </div>
 </body>
 </html>

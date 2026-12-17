@@ -33,6 +33,8 @@
 - Each frame is a complete HTML page of exactly its screen size: `body { margin: 0; height: 100vh; overflow: hidden; }`. Show a real moment in the app with believable content, not a list of features.
 - All frames on a board share the same colours, fonts, spacing and icons. Copy the CSS of the first frame.
 - On phone screens, buttons are at least 44px, and the top 44px and bottom 34px stay free of buttons.
+- The user can press **Play** to click through the screens like a real app. Connect them: put `data-go="Home"` on every button, link, tab or card that should open another screen, with that frame's title. Use `data-go="back"` for a back button. Example: `<button data-go="Cart">View cart</button>`. Plan the frame titles before the first frame, so early screens can name later ones.
+- To connect the screens of a board that has no links yet, use `artifact_update` on each frame and only add `data-go`.
 - A note starts with a short title line, followed by 3 to 6 short points that say what was decided and why.
 - The user can move things, add notes and draw on the board. When they mention notes or drawings, use `artifact_read` first. Treat their notes as requests.
 - A message that names a board, frame or item id comes from the board's Ask AI button. Change only that item: `artifact_update` with `frame` for a small change, `artifact_board` with the item's `id` and new `html` to fill or redo it.

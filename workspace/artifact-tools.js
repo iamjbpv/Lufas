@@ -24,6 +24,7 @@ const TOOLS = [
     name: 'board',
     description: 'Make or extend a design board: one canvas with several screens side by side, headings and sticky notes. Use it for app or game screens, layouts and comparing ideas. '
       + 'Items are placed for you in the order given: text before the first frame is the heading, each frame starts a new column, and a note goes under the frame before it. '
+      + 'The user can press Play to use the screens like an app: give a button data-go="Home" to open the frame titled Home, or data-go="back" for the screen before. '
       + 'Leave out id to make a board. Give id to add items, to replace an item by its item id, or to remove items.',
     inputSchema: {
       type: 'object',
@@ -153,8 +154,10 @@ const PAGE = 'http://127.0.0.1:5162/page/';
 const size = i => `${Math.round(i.w)}x${Math.round(i.h)}`;
 function shownBoard(a, items) {
   const frames = items.filter(i => i.type === 'frame');
+  const lost = artifacts.boardLinks(a.id);
   return `Version ${a.version} of "${a.title}" is now shown to the user. Items on the board:\n${describe(items)}\n`
     + (frames.length ? `Before you answer, open the frames you changed in the browser tools at the frame's size, take a screenshot and fix what is wrong: ${frames.map(f => `${f.title}: ${PAGE}${a.id}/${a.version}/${f.id}`).join(' , ')} . ` : '')
+    + (lost.length ? `These buttons open a screen that is not on the board yet: ${lost.map(l => `data-go="${l.to}" in "${l.from}"`).join(', ')}. Add those screens, or change the names. ` : '')
     + `Artifact id: ${a.id}`;
 }
 const describe = items => items.map(i => {

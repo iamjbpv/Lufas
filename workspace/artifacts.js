@@ -217,6 +217,22 @@ function readFrame(id, version, frame) {
   return readItems(meta, version).find(i => i.id === frame)?.html || null;
 }
 
+// Buttons with data-go="Home" open another screen in Play. The names that no screen on the board has, so the AI can fix them.
+const plainName = text => String(text).replace(/&amp;/g, '&').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+function lostLinks(items) {
+  const frames = items.filter(i => i.type === 'frame');
+  const known = new Set(['back', ...frames.flatMap(i => [plainName(i.id), plainName(i.title)])]);
+  const lost = [];
+  for (const frame of frames) {
+    for (const m of String(frame.html || '').matchAll(/<[a-z][^<>]*?\sdata-go\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+      const to = (m[1] ?? m[2]).trim();
+      if (to && !known.has(plainName(to)) && !lost.some(l => l.from === frame.title && l.to === to)) lost.push({ from: frame.title, to });
+    }
+  }
+  return lost;
+}
+const boardLinks = id => { const meta = readMeta(id); return meta?.kind === 'board' ? lostLinks(readItems(meta, meta.version)) : []; };
+
 // About how large a heading will be. It can have several lines, and lines that start with "- " are indented.
 function textSize(text, size = 48) {
   const lines = String(text).split('\n');
@@ -410,4 +426,4 @@ function modelFile(id, version) {
   return name && fs.existsSync(file(id, name)) ? file(id, name) : null;
 }
 
-module.exports = { shorten, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };
+module.exports = { boardLinks, shorten, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };

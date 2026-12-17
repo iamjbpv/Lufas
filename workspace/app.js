@@ -210,6 +210,7 @@ async function switchChat(dir, id) {
 function noArtifact(text, hideBar) {
   artifactId = '';
   codeOn = false;
+  showPlay(false);
   if (hideBar) { $('artifactBar').hidden = $('artifactTabs').hidden = true; expandArtifact(false); }
   else { drawArtifactList(); drawArtifactTabs(); }
   $('artifactFrame').hidden = $('codeView').hidden = $('artifactCode').hidden = $('planView').hidden = true;
@@ -324,6 +325,7 @@ function showArtifact(id, version) {
   drawArtifactTabs();
   // The part after # tells the canvas to be dark or light. Putting the frame back in loads it again, also when only Reload was pressed.
   const frame = $('artifactFrame');
+  showPlay(false);
   frame.remove();
   const plan = item.kind === 'plan';
   $('planView').hidden = !plan;
@@ -452,6 +454,7 @@ $('artifactReload').onclick = () => showArtifact(artifactId, artifactVersion);
 // "Ask AI" on the board sends its words here. Only the board viewer itself may do this.
 window.addEventListener('message', event => {
   if (event.source !== $('artifactFrame').contentWindow || event.origin !== 'http://127.0.0.1:5162') return;
+  if (typeof event.data?.playing === 'boolean') return showPlay(event.data.playing);
   const ask = event.data?.ask;
   if (typeof ask !== 'string' || !ask.trim()) return;
   expandArtifact(false);
@@ -461,12 +464,25 @@ window.addEventListener('message', event => {
   if (draft || chat.sending) $('prompt').focus();
   else send();
 });
+// Play fills the whole window, and Exit puts back what was there before.
+let wideBefore = null;
+function showPlay(on) {
+  const pane = $('paneArtifacts');
+  if (on === pane.classList.contains('playing')) return;
+  if (on) wideBefore = pane.classList.contains('expanded');
+  pane.classList.toggle('playing', on);
+  expandArtifact(on || wideBefore);
+}
 function expandArtifact(on) {
   $('paneArtifacts').classList.toggle('expanded', on);
   $('artifactExpand').textContent = on ? 'Shrink' : 'Expand';
 }
 $('artifactExpand').onclick = () => expandArtifact(!$('paneArtifacts').classList.contains('expanded'));
-document.addEventListener('keydown', e => { if (e.key === 'Escape') expandArtifact(false); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('paneArtifacts').classList.contains('playing')) $('artifactFrame').contentWindow?.postMessage({ exitPlay: true }, 'http://127.0.0.1:5162');
+  else expandArtifact(false);
+});
 $('artifactDownload').onclick = () => {
   const a = el('a', { href: `/api/artifacts/${artifactId}/${artifactVersion}`, download: '' });
   a.click();

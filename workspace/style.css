@@ -149,6 +149,7 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 #artifactFrame, #webScreen, #codeView, .pane > .empty, #paneApp > iframe { width: auto; margin: 0 10px 10px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 #webScreen, .pane > .empty { background: var(--stage); }
 #paneApp > iframe { flex: 1; min-height: 0; }
+.pane.playing > :not(iframe) { display: none !important; } /* Play in an artifact: only the screen */
 .pane.expanded > :is(iframe, #webScreen, #codeView) { margin: 0; border: 0; border-radius: 0; }
 
 /* The logo and the Dark, Light and Auto buttons */

@@ -160,6 +160,14 @@ function noteBlocked(node) {
   node.append(el('div', { className: 'blocked' }, el('p', {}, el('b', { textContent: 'This browser does not show artifact pages.' }), el('br'), `Open ${home} in Chrome or Edge to see it.`)));
 }
 
+// An AI page in its own locked frame.
+function pageOf(item) {
+  const page = el('iframe', { title: item.title || 'Frame' });
+  page.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals');
+  page.src = `/page/${ART}/${VERSION}/${item.id}`;
+  return page;
+}
+
 function build(item) {
   const node = el('div', { className: `item ${item.type}` });
   node.dataset.id = item.id;
@@ -169,11 +177,8 @@ function build(item) {
       const expand = el('button', { type: 'button', title: 'Show this frame large', ariaLabel: 'Show this frame large' }, icon('expand'));
       expand.onclick = () => { touched = true; showArea(find(item.id), false, 2); };
       const save = el('a', { href: `/save/${ART}/${VERSION}/${item.id}`, title: 'Download', ariaLabel: 'Download', download: '' }, icon('save'));
-      const page = el('iframe', { title: item.title || 'Frame' });
-      page.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals');
-      page.src = `/page/${ART}/${VERSION}/${item.id}`;
       head.append(expand, save);
-      node.append(page);
+      node.append(pageOf(item));
       setTimeout(() => { if (!arrived.has(item.id)) noteBlocked(node); }, 6000);
     } else node.append(el('div', { className: 'empty', textContent: 'Empty frame. Select it, then use Ask AI to design it.' }));
     node.append(head);
@@ -368,7 +373,7 @@ function capture() {
 }
 
 addEventListener('pointerdown', event => {
-  if (action) return;
+  if (action || playing) return;
   if (editing) {
     if (editing.words.contains(event.target)) return;
     editing.words.blur();
@@ -474,6 +479,7 @@ addEventListener('dblclick', event => {
 });
 
 addEventListener('wheel', event => {
+  if (playing) return event.preventDefault();
   if (event.target === $('wish')) return;
   event.preventDefault();
   const unit = event.deltaMode === 1 ? 16 : 1;
@@ -495,6 +501,7 @@ const SHORTCUTS = {
 const TOOL_KEYS = { v: 'select', h: 'hand', t: 'text', f: 'frame', s: 'note', p: 'pen', r: 'rect', o: 'ellipse', a: 'arrow' };
 
 addEventListener('keydown', event => {
+  if (playing) return playKey(event);
   const inside = event.target instanceof Element ? event.target : document.body;
   if (editing && (event.key === 'Escape' || (event.key === 'Enter' && find(editing.id)?.type === 'frame'))) {
     event.preventDefault();
@@ -558,11 +565,14 @@ function grow(item, height) {
   if (!touched) showArea(bounds());
 }
 addEventListener('message', event => {
+  if (event.source === parent && event.data?.exitPlay === true) return endPlay();
+  if (playing && fromPlay(event)) return;
   const item = event.data && board.items.find(i => i.type === 'frame' && nodes.get(i.id)?.querySelector('iframe')?.contentWindow === event.source);
   if (!item) return;
   arrived.add(item.id);
   nodes.get(item.id).querySelector('.blocked')?.remove();
   const { height, pan, instant, zoom, shortcut } = event.data;
+  if (playing) return;
   if (Number.isFinite(height)) grow(item, height);
   if (numbers(pan, 2)) panBy(pan[0], pan[1], instant === true);
   if (numbers(zoom, 3)) {
@@ -574,6 +584,115 @@ addEventListener('message', event => {
   }
   if (typeof shortcut === 'string' && Object.hasOwn(SHORTCUTS, shortcut)) SHORTCUTS[shortcut]();
 });
+
+/* Play: the screens one at a time, full size. A button with data-go="Home" opens the screen called Home. */
+
+let playing = null; // { screens, shown: Map of item id -> its element, at, trail }
+// In reading order: rows from top to bottom, and each row from left to right.
+function screensInOrder() {
+  const frames = board.items.filter(i => i.type === 'frame' && i.filled).sort((a, b) => a.y - b.y);
+  const rows = [];
+  for (const frame of frames) {
+    const row = rows.at(-1);
+    if (row && frame.y < row[0].y + row[0].h / 2) row.push(frame);
+    else rows.push([frame]);
+  }
+  return rows.flatMap(row => row.sort((a, b) => a.x - b.x));
+}
+const plain = text => String(text).replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+function placeScreen() {
+  const item = playing.screens[playing.at], node = playing.shown.get(item.id);
+  const wide = innerWidth, high = Math.max(100, innerHeight - 62); // room for the bar
+  if (board.kind !== 'board') return Object.assign(node.style, { left: 0, top: 0, width: `${wide}px`, height: `${high}px`, transform: '' });
+  const z = Math.min(1, (wide - 24) / item.w, (high - 24) / item.h);
+  Object.assign(node.style, { left: `${(wide - item.w * z) / 2}px`, top: `${(high - item.h * z) / 2}px`, width: `${item.w}px`, height: `${item.h}px`, transform: `scale(${z})` });
+}
+function showScreen(at) {
+  if (!playing.screens[at]) return;
+  playing.at = at;
+  const item = playing.screens[at];
+  // A screen that was opened stays loaded, so going back finds it as it was left.
+  if (!playing.shown.has(item.id)) {
+    const node = el('div', { className: 'screen' }, pageOf(item));
+    playing.shown.set(item.id, node);
+    $('play').prepend(node);
+    if (!arrived.has(item.id)) setTimeout(() => { if (node.isConnected && !arrived.has(item.id)) noteBlocked(node); }, 6000);
+  }
+  for (const [id, node] of playing.shown) node.hidden = id !== item.id;
+  placeScreen();
+  const many = playing.screens.length > 1;
+  for (const id of ['playBack', 'playNext']) $(id).hidden = !many;
+  $('playBack').disabled = at === 0;
+  $('playNext').disabled = at === playing.screens.length - 1;
+  $('playName').textContent = `${item.title || 'Untitled'}${many ? ` · ${at + 1} of ${playing.screens.length}` : ''}`;
+  // Otherwise the keyboard stays in the screen that is hidden now.
+  if (!$('playBar').contains(document.activeElement) || document.activeElement.disabled) $('play').focus();
+}
+function play() {
+  const screens = screensInOrder();
+  if (playing || !screens.length) return;
+  if (editing) editing.words.blur();
+  closeAsk();
+  playing = { screens, shown: new Map(), at: 0, trail: [] };
+  document.body.classList.add('playing');
+  $('play').hidden = false;
+  parent.postMessage({ playing: true }, '*');
+  showScreen(Math.max(0, screens.findIndex(i => i.id === picked)));
+  $('play').focus();
+}
+function endPlay() {
+  if (!playing) return;
+  for (const node of playing.shown.values()) node.remove();
+  playing = null;
+  document.body.classList.remove('playing');
+  $('play').hidden = true;
+  parent.postMessage({ playing: false }, '*');
+  $('playOpen').focus();
+}
+function turn(by) {
+  const at = playing.at + by;
+  if (!playing.screens[at]) return;
+  playing.trail.push(playing.at);
+  showScreen(at);
+}
+function follow(name) {
+  const wanted = plain(name), { screens } = playing;
+  if (wanted === 'back') { if (playing.trail.length) showScreen(playing.trail.pop()); return; }
+  let at = screens.findIndex(i => i.id === name || String(i.title).trim().toLowerCase() === name.trim().toLowerCase());
+  if (at < 0) at = screens.findIndex(i => plain(i.title) === wanted);
+  if (at < 0) { $('playName').textContent = `There is no screen called “${short(name)}”`; return; }
+  if (at !== playing.at) playing.trail.push(playing.at);
+  showScreen(at);
+}
+function playKey(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === 'Escape') endPlay();
+  else if (event.key === 'ArrowRight') turn(1);
+  else if (event.key === 'ArrowLeft') turn(-1);
+  else return;
+  event.preventDefault();
+}
+// Only the screen that is shown may ask for another one.
+function fromPlay(event) {
+  for (const [id, node] of playing.shown) {
+    if (node.querySelector('iframe').contentWindow !== event.source) continue;
+    arrived.add(id);
+    node.querySelector('.blocked')?.remove();
+    if (node.hidden || !event.data) return true;
+    const { go, key } = event.data;
+    if (typeof go === 'string' && go.trim() && go.length <= 200) follow(go);
+    else if (key === 'exit') endPlay();
+    else if (key === 'next') turn(1);
+    else if (key === 'back') turn(-1);
+    return true;
+  }
+  return false;
+}
+$('playOpen').onclick = play;
+$('playExit').onclick = endPlay;
+$('playBack').onclick = () => turn(-1);
+$('playNext').onclick = () => turn(1);
 
 /* Ask AI: the workspace page puts the words into the chat */
 
@@ -618,6 +737,7 @@ $('ask').onsubmit = async event => {
 
 /* Start */
 
+addEventListener('resize', () => { if (playing && innerWidth) placeScreen(); });
 addEventListener('resize', () => { if (innerWidth && !touched) showArea(bounds(), true); });
 
 (async () => {
@@ -632,6 +752,8 @@ addEventListener('resize', () => { if (innerWidth && !touched) showArea(bounds()
   }
   for (const b of document.querySelectorAll('[data-edit]')) b.hidden = !board.latest;
   if (!board.latest) say('This is an older version. You can look, but not change it.');
+  $('playOpen').hidden = $('playOpen').nextElementSibling.hidden = !screensInOrder().length;
+  parent.postMessage({ playing: false }, '*'); // after a reload, the app's own bars come back
   setTool('select');
   drawAll();
   last = JSON.stringify(board.items);
