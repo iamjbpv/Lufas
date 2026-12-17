@@ -5,6 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const browser = require('./browser.js');
+const update = require('./update.js');
 const { HOME, USER, NODE, prepare } = require('./folders.js');
 
 const DATA = path.join(USER, '.opencode-home');
@@ -26,6 +27,8 @@ let page = null;
 let closing = false;
 let web = null; // the real browser of the Browser tab
 let hasWeb = false;
+
+const news = update.create({ log: path.join(DATA, 'update.log'), onReady: version => win?.webContents.send('update:ready', version) });
 
 /* The two programs */
 
@@ -112,6 +115,7 @@ async function chatWorking() {
 /* The window */
 
 const savedSize = () => { try { return JSON.parse(fs.readFileSync(SIZE_FILE, 'utf8')); } catch { return {}; } };
+const saveSize = () => { try { fs.writeFileSync(SIZE_FILE, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); } catch {} };
 const ours = url => { try { return new URL(url).origin === PAGE; } catch { return false; } };
 const outside = url => { if (/^https?:\/\//i.test(url)) shell.openExternal(url); };
 
@@ -147,6 +151,9 @@ ipcMain.on('browser:place', (event, where) => {
   web.place(where && width > 0 && height > 0 && x >= 0 && y >= 0 ? { id: String(where.id), x, y, width, height } : null);
 });
 
+ipcMain.handle('update:ready', event => fromPage(event) ? news.ready() : '');
+ipcMain.on('update:install', event => { if (fromPage(event)) installUpdate(); });
+
 async function show() {
   await win.loadFile(path.join(__dirname, 'starting.html'));
   try {
@@ -170,6 +177,19 @@ async function restart() {
   await stopAll();
   closing = false;
   await show();
+}
+
+async function installUpdate() {
+  if (closing || asking || !news.ready()) return;
+  asking = true;
+  const stay = engine && await chatWorking() && !await sure('Update anyway');
+  asking = false;
+  if (stay || closing) return;
+  closing = true;
+  saveSize();
+  win.hide();
+  await stopAll(); // the setup file cannot replace programs that still run
+  news.install();
 }
 
 async function stopped() {
@@ -197,14 +217,14 @@ async function onClose(event) {
   asking = false;
   if (stay) return;
   closing = true;
-  try { fs.writeFileSync(SIZE_FILE, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); } catch {}
+  saveSize();
   win.hide(); // the programs need a few seconds to stop
   await stopAll();
   app.quit();
 }
 
 const menu = () => Menu.buildFromTemplate([
-  { label: 'Lufas', submenu: [{ label: 'Restart Lufas', click: restart }, { type: 'separator' }, { role: 'quit', label: 'Close' }] },
+  { label: 'Lufas', submenu: [{ label: 'Restart Lufas', click: restart }, { label: 'Check for updates', click: () => news.ask(win) }, { type: 'separator' }, { role: 'quit', label: 'Close' }] },
   { role: 'editMenu', label: 'Edit' },
   { label: 'View', submenu: [
     { label: 'Reload', accelerator: 'F5', click: () => win.webContents.reloadIgnoringCache() },
@@ -240,5 +260,5 @@ else {
     port: BROWSER_PORT, partition: 'lufas-browser', blockedPorts: [PAGE, ENGINE].map(url => Number(new URL(url).port)),
     onUser: () => win?.webContents.send('browser:user'),
   });
-  app.whenReady().then(() => { Menu.setApplicationMenu(menu()); return open(); });
+  app.whenReady().then(() => { Menu.setApplicationMenu(menu()); news.start(); return open(); }); // the updates first, so they can repair a version that does not open
 }

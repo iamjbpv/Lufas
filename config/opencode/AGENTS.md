@@ -77,7 +77,8 @@ Applies to every page and app you make. Aim for calm, clear and finished, like a
 - Windows. Shell commands run in Windows PowerShell 5.1. Do not use Linux syntax such as `ls -la`, `&&`, `mkdir -p` or a trailing `&`.
 - List files with `Get-ChildItem`. The write tool creates missing folders by itself.
 - To run a web app, write a small `server.js` that uses only Node built-ins, then start it in the background. Always use this form, with the app's own port in both file names, so the user sees the app's messages and errors:
-  `Start-Process -WindowStyle Hidden node -ArgumentList 'apps/my-app/server.js' -RedirectStandardOutput "$env:TEMP\lufas-5180.log" -RedirectStandardError "$env:TEMP\lufas-5180-errors.log"`
+  `Start-Process -WindowStyle Hidden cmd -ArgumentList '/c node apps/my-app/server.js > "%TEMP%\lufas-5180.log" 2> "%TEMP%\lufas-5180-errors.log"'`
+  Never use `-RedirectStandardOutput` or `-RedirectStandardError` for this. The command then waits until the app closes, and fails after two minutes although the app runs.
 - In `server.js`, use `console.log` for the main events, such as "Saved list.json", and `console.error` for problems. To find out why an app fails, read its errors file.
 - To restart an app, stop only the program on that app's own port, for example 5180:
   `$id = (Get-NetTCPConnection -LocalPort 5180 -State Listen).OwningProcess; Stop-Process -Id $id`

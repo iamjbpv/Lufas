@@ -109,6 +109,17 @@ function setMode(mode) {
 for (const b of document.querySelectorAll('#mode button')) b.onclick = () => setMode(b.dataset.mode);
 setMode(['dark', 'light', 'auto'].includes(localStorage.mode) ? localStorage.mode : 'dark');
 
+/* A new version of Lufas, only in its own window. desktop/update.js downloads it. */
+
+function showNewVersion(version) {
+  if (!version) return;
+  $('newVersionName').textContent = `Lufas ${version} is ready`;
+  $('newVersion').hidden = false;
+}
+window.lufasWindow?.onNewVersion?.(showNewVersion);
+window.lufasWindow?.newVersion?.().then(showNewVersion, () => {}); // it was ready before this page loaded
+$('newVersionGo').onclick = () => window.lufasWindow.installUpdate();
+
 /* Hiding the column */
 
 function showSidebar(on) {

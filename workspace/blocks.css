@@ -349,4 +349,4 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 #adderBody a { color: var(--link); }
 #adderOnline[hidden] { display: none; }
 #adderBody .size { display: flex; flex: 1 0 100%; align-items: center; gap: 10px; color: var(--dim); font-size: 13px; }
-#adderBody .size select { width: 90px; height: 32px; }
+#adderBody .size select { width: auto; min-width: 90px; height: 32px; }

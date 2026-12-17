@@ -84,14 +84,14 @@ function sizeLine(model) {
   const name = n => `${Math.round(n / 1024)}k`;
   return el('label', { className: 'size' }, el('span', { textContent: 'Context size' }),
     el('select', { disabled: Boolean(adder.busy) || working(), ariaLabel: `Context size of ${model.name}`, onchange: event => actAdder('resize', { id: model.menuId, size: Number(event.target.value) }) },
-      ...model.sizes.map(n => new Option(name(n), n, n === model.context, n === model.context))),
+      ...model.sizes.map(n => new Option(n === model.recommended ? `${name(n)} (recommended)` : name(n), n, n === model.context, n === model.context))),
     el('small', { textContent: adder.busy === 'resize' ? 'Saving…' : '' }));
 }
 
 function modelRow(model, about, right) {
   return el('li', {}, el('div', { className: 'what' }, el('b', { textContent: model.name }), el('small', { textContent: about })), rating(model.tools === false ? 'chat' : model.rating), el('div', { className: 'do' }, ...right), sizeLine(model));
 }
-const sizeNote = () => el('p', { className: 'note', textContent: 'A bigger context size remembers more of a long chat, but needs more memory and can be slower. If a model gets slow or does not start, choose a smaller one.' });
+const sizeNote = () => el('p', { className: 'note', textContent: 'Recommended means a good choice for this PC. A bigger context size remembers more of a long chat, but needs more memory and can be slower. If a model gets slow or does not start, choose a smaller one.' });
 
 function drawPc({ pc }) {
   const card = pc.name ? `${pc.name} with ${pc.card} GB` : 'No NVIDIA card found';

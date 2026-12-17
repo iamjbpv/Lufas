@@ -8,7 +8,7 @@ if errorlevel 1 goto failed
 cd desktop
 set "CSC_IDENTITY_AUTO_DISCOVERY=false"
 if not defined BUILDER set "BUILDER=npx --yes electron-builder@26.8.1"
-call %BUILDER% --win nsis --x64 --config ..\installer\build.yml
+call %BUILDER% --win nsis --x64 --config ..\installer\build.yml --publish never
 if errorlevel 1 goto failed
 echo.
 echo Ready: dist\Lufas-Setup.exe

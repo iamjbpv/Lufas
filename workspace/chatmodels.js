@@ -57,6 +57,9 @@ function chooseContext(info, size, pc) {
   return fits || (experts && rate(size, true, pc) === 'good' && CONTEXTS.find(n => n <= most)) || Math.min(CONTEXTS[CONTEXTS.length - 1], most);
 }
 
+// The same for a model in Strata. Where a long chat goes in normal memory, 128K costs little.
+const chooseForStrata = (model, pc) => Math.min(model.spills && pc.memory >= 24 ? 131072 : 65536, model.most || Infinity);
+
 // Room for one answer, thinking included: a quarter of the chat memory, and not more than opencode allows.
 const answerSize = context => Math.min(32000, Math.floor(context / 4));
 
@@ -147,7 +150,7 @@ function create(deps) {
       found.push({
         id: name, name: id ? inMenu[id].name.replace(/ \(chat only\)$/, '') : niceName(name), size: Math.round(model.size / GB * 10) / 10,
         tools: skills.tools && !(id && inMenu[id].tool_call === false), pictures: skills.pictures, rating: rate(model.size / GB, skills.experts, pc),
-        menuId: id, mine: id.startsWith(OURS), hasOriginal: !ours, most: Number(Object.entries(skills.info || {}).find(([k]) => k.endsWith('.context_length'))?.[1]) || 0,
+        menuId: id, mine: id.startsWith(OURS), hasOriginal: !ours, recommended: chooseContext(skills.info, model.size / GB, pc), most: Number(Object.entries(skills.info || {}).find(([k]) => k.endsWith('.context_length'))?.[1]) || 0,
       });
     }
     return found.sort((a, b) => Boolean(b.menuId) - Boolean(a.menuId) || a.name.localeCompare(b.name));
@@ -188,7 +191,10 @@ function create(deps) {
     const { provider = {} } = readConfig();
     const all = [...deps.builtIn(), ...local].map(m => {
       const context = (provider[m.builtIn ? 'strata' : 'ollama']?.models?.[m.menuId] || {}).limit?.context;
-      return context ? { ...m, context, sizes: [...new Set([...SIZES.filter(n => n <= (m.most || SIZES.at(-1))), context])].sort((a, b) => a - b) } : m;
+      if (!context) return m;
+      const recommended = m.builtIn ? chooseForStrata(m, pc) : m.recommended || 0; // 0: Ollama is closed
+      const sizes = [...new Set([...SIZES.filter(n => n <= (m.most || SIZES.at(-1))), context, recommended])].filter(Boolean).sort((a, b) => a - b);
+      return { ...m, context, recommended, sizes };
     });
     const suggested = more.find(m => m.rating === 'good') || [...more].reverse().find(m => m.rating === 'slow');
     return { pc, local: all, suggested: suggested || null, more: more.filter(m => m !== suggested), off, canStart };
@@ -523,4 +529,4 @@ function create(deps) {
   return { state, act, testing, whyOff, wake, namesWhileClosed: () => canWake() ? onDisk() : [], progress: () => job };
 }
 
-module.exports = { create, inMenu, cleanName, rate, chooseContext, ourName, ACTIONS: ['check', 'start', 'cancel', 'keep', 'again', 'dismiss', 'remove', 'ollama', 'key', 'list', 'pick', 'drop', 'forget', 'resize'] };
+module.exports = { create, inMenu, cleanName, rate, chooseContext, chooseForStrata, ourName, ACTIONS: ['check', 'start', 'cancel', 'keep', 'again', 'dismiss', 'remove', 'ollama', 'key', 'list', 'pick', 'drop', 'forget', 'resize'] };

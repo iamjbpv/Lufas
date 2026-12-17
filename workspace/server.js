@@ -432,7 +432,7 @@ async function anyBusy() {
 const addModel = chatModels.create({
   port: PORT,
   ollama: OLLAMA, opencode: OPENCODE, readGpu: models3d.readGpu, anyBusy, prepare: qwen4.prepare, unloadStrata: qwen4.unload, cardTaken: models3d.cardTaken,
-  builtIn: () => strata.list().map(({ id, name, pictures }) => ({ id, name, tools: true, pictures, rating: 'good', menuId: id, mine: false, builtIn: true })),
+  builtIn: () => strata.list().map(({ id, name, pictures, most, spills }) => ({ id, name, most, spills, tools: true, pictures, rating: 'good', menuId: id, mine: false, builtIn: true })),
 });
 
 // The "Add a model" window. Only this page may send it.

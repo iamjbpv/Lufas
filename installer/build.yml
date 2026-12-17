@@ -9,6 +9,7 @@ files:
   - browser.js
   - preload.js
   - folders.js
+  - update.js
   - starting.html
   - package.json
 extraResources:
@@ -32,4 +33,7 @@ nsis:
   uninstallDisplayName: Lufas
   deleteAppDataOnUninstall: false # chats stay in %LOCALAPPDATA%\Lufas
   differentialPackage: true
-publish: null
+publish: # where Lufas looks for new versions. build.cmd never uploads anything
+  provider: github
+  owner: iamjbpv
+  repo: Lufas

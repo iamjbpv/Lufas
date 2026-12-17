@@ -69,7 +69,7 @@ Smaller PCs need a smaller model: see [Add a model](#add-a-model). Lufas does no
 
 Closing the window stops Lufas. It asks first when the AI is still working. Press **Alt** for the menu, which can restart Lufas. Links to websites open in your own browser.
 
-To update, run the newer setup file. Your chats and settings stay.
+Lufas updates itself. It looks for a new version on GitHub when it opens and every 4 hours, downloads it, and shows **Restart** at the bottom of the chat list. If you do not press it, the update installs when you close Lufas. Your chats and settings stay. To look yourself, press **Alt** and choose **Lufas**, then **Check for updates**. Versions before 0.1.2 cannot do this yet, so install the newer setup file over them once.
 
 New projects go in a `Lufas` folder in your Windows user folder. To work on something else, press **+** in the message box and choose **Add folder**.
 
@@ -136,10 +136,10 @@ The menu also has free online models from opencode, which need no key.
 
 For a model on this PC, Lufas picks a context size and tests whether the model can read and change a file. One that cannot is offered as **Chat only**. Press **Remove** in the same window to take a model out again.
 
-**Context size**, in the same list, is how much of a chat a model remembers before Lufas summarizes it. It is saved in `config/opencode/opencode.json`.
+**Context size**, in the same list, is how much of a chat a model remembers before Lufas summarizes it. Lufas marks the size it recommends for your PC. It is saved in `config/opencode/opencode.json`.
 
 The suggested models are in `workspace/chatmodels.json`.
-Qwen 4 is listed only on a PC that has Strata and its model files. The folders are set at the top of `workspace/strata.js`.
+Models in Strata, such as Qwen 4, appear in the menu by themselves on a PC that has Strata. [STRATA.md](STRATA.md) explains how to add one, and what to do when one does not start.
 
 Bigger models usually give better results. Small ones struggle with long tasks and detailed 3D.
 
@@ -173,6 +173,8 @@ From the git folder, chats, saved Artifacts and settings stay in that folder, in
 ## Make the setup file
 
 Run `install.cmd` once, then `installer\build.cmd`. It makes `dist\Lufas-Setup.exe` (about 170 MB), which installs Lufas for one Windows user, without Node.js, Chrome or administrator rights. Ollama and a model are still separate.
+
+For a release, raise `version` in `desktop/package.json` first. Then put these three files from `dist` in a GitHub release with the tag `v` and that version, such as `v0.1.2`: `Lufas-Setup.exe`, `Lufas-Setup.exe.blockmap` and `latest.yml`. Without `latest.yml`, Lufas does not find the update.
 
 ## Built with
 
