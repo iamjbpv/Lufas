@@ -15,6 +15,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 
 ## What it does
 
+- **Add the models you want.** Use one already on your PC, download one that suits your graphics card, or connect an online one with your own key. Switch between them from a menu: see [Add a model](#add-a-model).
 - **Builds and edits real projects.** The AI reads your files, writes code, runs commands and fixes its mistakes.
 - **Artifacts.** Plans, designs, charts, small games and 3D scenes open beside the chat. Move around, zoom, leave notes, go back to older versions, view the code or download them. Each chat shows only its own artifacts. **Your library** lists all of them and takes you to the chat that made one.
 - **Plan first.** Switch it on, and the AI writes a plan instead of building. It cannot change files or run commands until you press **Start building**. Then each step is ticked after the AI has tested it.
@@ -26,7 +27,6 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 - **Dark and light.** Switch at the bottom of the chat list, or choose Auto to follow Windows.
 - **Files and pictures.** Add them with the + button, or drop or paste them. Large files are copied into an `attachments` folder in your project.
 - **Several chats.** Keep separate sessions for different projects, search them and pin the ones you use most.
-- **Your choice of model.** Switch between your Ollama models from a menu.
 - **A memory meter.** See how full a chat is before it runs out of room.
 
 ## What you need
@@ -54,7 +54,7 @@ The longest chat measured at 128K held 111,000 tokens. You can change the contex
 
 These come from real building chats on this PC, from 15 to 17 December 2026. They count every reply of 300 tokens or more, thinking included, from its first word to its last. Typical is the middle reply, and "most replies" leaves out the slowest and fastest 10%.
 
-The installer sets up Qwen 3.6 with Ollama. It does not install Strata or Qwen 4. Smaller PCs need a smaller model: see [Use another model](#use-another-model).
+The installer sets up Qwen 3.6 with Ollama. It does not install Strata or Qwen 4. Smaller PCs need a smaller model: see [Add a model](#add-a-model).
 
 Install these first:
 
@@ -111,15 +111,21 @@ The chat AI can build simple 3D models from code. For animals, people and other 
 - **The results are still models** without moving parts.
 - TripoSR and TRELLIS.2 are listed, but do not work yet.
 
-## Use another model
+## Add a model
 
-Open the AI menu in the message box and press **Add a model…**
+Open the AI menu in the message box and press **Add a model…** It has three tabs:
 
-- **On this PC** lists the models Ollama already has. Adding one downloads nothing.
-- **Download** suggests a model for your graphics card, and takes any other name from Ollama or Hugging Face.
-- **Online** adds models from OpenRouter, Anthropic, OpenAI or Google with your own key. You pay that company directly, and your messages go to it. Windows encrypts the key for your user account, and Lufas adds it to each request itself, so opencode and the AI never get it.
+| Tab | What it adds | Cost |
+|---|---|---|
+| **On this PC** | Models Ollama already has. Nothing is downloaded | Free |
+| **Download** | A model suggested for your graphics card, or any other from Ollama or Hugging Face, such as `gemma4:12b` | Free |
+| **Online** | Models from OpenRouter, Anthropic, OpenAI or Google, with your own key | You pay that company directly |
 
-For a model on this PC, Lufas then picks a memory size and tests whether the model can read and change a file. One that cannot is offered as **Chat only**. Press **Remove** in the same window to take a model out again.
+The menu also has free online models from opencode, which need no key.
+
+**Online models get your messages.** Windows encrypts your key for your user account, and Lufas adds it to each request itself, so opencode and the AI never get it. The Online tab has only been tested with stand-ins so far, not with a real key.
+
+For a model on this PC, Lufas picks a context size and tests whether the model can read and change a file. One that cannot is offered as **Chat only**. Press **Remove** in the same window to take a model out again.
 
 **Context size**, in the same list, is how much of a chat a model remembers before Lufas summarizes it. It is saved in `config/opencode/opencode.json`.
 
