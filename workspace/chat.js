@@ -85,8 +85,10 @@ async function loadChat() {
     if (load !== chat.load || id !== chat.id) return;
     chat.messages.clear();
     $('messages').replaceChildren();
-    for (const m of messages) setMessage(m.info, m.parts);
-    if (chat.draft) $('messages').append(chat.draft.node);
+    keepBottom(() => {
+      for (const m of messages) setMessage(m.info, m.parts);
+      if (chat.draft) $('messages').append(chat.draft.node);
+    });
     chat.requests.clear();
     for (const p of permissions) ask(p);
     for (const q of questions) addRequest('question', q);
@@ -263,9 +265,13 @@ function toBottom() {
   $('messages').scrollTop = $('messages').scrollHeight;
 }
 new ResizeObserver(() => { if (follow) toBottom(); }).observe($('messages'));
+// Scrolling makes the browser measure the whole chat. In a long chat that is slow, so many changes
+// together scroll once, at the end.
+let changing = 0;
 function keepBottom(change) {
-  change();
-  if (follow) toBottom();
+  changing++;
+  try { change(); } finally { changing--; }
+  if (follow && !changing) toBottom();
 }
 
 function setMessage(info, parts) {
@@ -843,7 +849,7 @@ function drawMeta() {
     if (m.info.role === 'user') turns.push(turn = { start: m.info.time.created, asked: m, replies: [] });
     else turn?.replies.push(m);
   }
-  turns.forEach((t, n) => {
+  keepBottom(() => turns.forEach((t, n) => {
     const last = t.replies[t.replies.length - 1];
     for (const m of t.replies) { m.metaNode?.remove(); m.metaNode = null; }
     if (!last?.info.time.completed || (chat.busy && n === turns.length - 1)) return;
@@ -882,8 +888,8 @@ function drawMeta() {
       last.metaNode.className = 'meta cut';
       last.metaNode.textContent = 'Paused, so the AI does not go round in circles: its memory filled up again right after a summary. Start a new chat and ask for one smaller part, or send "continue" to try again.';
     }
-    keepBottom(() => last.node.append(last.metaNode));
-  });
+    last.node.append(last.metaNode);
+  }));
 }
 
 /* Writing a message */

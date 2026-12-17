@@ -206,10 +206,19 @@ function changesApp(command, { dir = '', appDir = '' }) {
     || (dir.toLowerCase() === app && /(^|[\s'"=(\\])(workspace|config)\\/i.test(text));
 }
 
+// Lufas's private folder holds the chats and the saved keys, so using it always asks. The one exception is looking
+// in the subfolder where opencode keeps the AI's own long results, such as a web page it read.
+const PRIVATE = /\.opencode-home/i;
+const SAVED_RESULTS = /\b[a-z]:[\\/](?:[^'"`$|;<>*?\r\n]+[\\/])?\.opencode-home[\\/]data[\\/]opencode[\\/]tool-output(?:[\\/][\w*]*)?(?=['"\s;|)]|$)/gi;
+const usesPrivate = text => PRIVATE.test(text.replace(SAVED_RESULTS, path => /\.\.[\\/]/.test(path) ? path : ' '));
+// One plain rg search. Its options --pre and --hostname-bin run programs, so only these shapes are known to be safe.
+const PLAIN_SEARCH = /^\s*rg(?:\.exe)?(?:[ \t]+(?:-[a-yA-Z0-9]+|--(?!pre|hostname|search-zip)[a-z][a-z-]*(?:=[\w.*-]+)?|"(?!-)[^"$`\r\n]*"|'(?!-)[^'\r\n]*'|(?![-@%,])[^\s'"$`|;&(){}<>,]+))+(?:[ \t]+2>(?:&1|\$null))?(?:[ \t]*\|[ \t]*(?:Select-Object|select)[ \t]+-(?:First|Last)[ \t]+\d+)*\s*$/;
+
 function safeCommand(command, where) {
   // Code that mentions process.env is not a file with passwords.
   command = command.replace(/\b(process|import\.meta)\\*\.env\b/gi, 'settings');
   if (!command || SECRET.test(command) || NETWORK_PATH.test(command)) return false;
+  if (PRIVATE.test(command)) return !usesPrivate(command) && (PLAIN_SEARCH.test(command) || onlyLooks(command));
   if (onlyLooks(command)) return true;
   let rest = command.replace(OWN_LIBRARY, ' ');
   rest = rest.replace(REMOVE_NAMED, (all, name, at, whole) => dropsOwnDownload(whole, name, at) ? ' ' : all);
@@ -273,13 +282,14 @@ function isSafe({ permission, patterns = [], metadata }, where = {}) {
   if (patterns.every(p => inScratch.test(p) && !p.includes('..'))) return true;
   // Looking at files outside the project is fine on this PC. An online model would send them out.
   const { tool, input = {} } = where.step || {};
-  if (where.online !== false || [...patterns, JSON.stringify(input).replace(/\\\\/g, '\\')].some(p => SECRET.test(p) || NETWORK_PATH.test(p))) return false;
+  if (where.online !== false || [...patterns, JSON.stringify(input).replace(/\\\\/g, '\\')].some(p => SECRET.test(p) || NETWORK_PATH.test(p) || usesPrivate(p))) return false;
   if (['read', 'glob', 'grep', 'list'].includes(tool)) return true;
   return tool === 'bash' && Boolean(input.command) && onlyLooks(input.command);
 }
 
 // Why Auto did not answer, in plain words for the question on screen. The first match counts.
 const REASONS = [
+  [PRIVATE, 'it uses the private folder of Lufas, which holds your chats and keys'],
   [SECRET, 'it may touch passwords or keys'],
   [SECRET_WORD, 'it may touch passwords or keys'],
   [/\b(remove-item|clear-content|rm|ri|del|erase|rd|rmdir|rmSync|rmdirSync|unlink|unlinkSync|rmtree)\b|\.delete\(|::delete/i, 'it deletes something'],
