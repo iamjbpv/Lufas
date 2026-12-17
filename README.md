@@ -7,6 +7,8 @@
 
 <p align="center"><b>From idea to application.</b></p>
 
+<p align="center"><a href="https://github.com/iamjbpv/Lufas/releases"><b>Download Lufas for Windows (beta)</b></a></p>
+
 Lufas is a free AI agent for Windows that builds things with you. Ask for an app, a game, a design or a plan, and watch it appear beside the chat. The AI runs on your own graphics card, so you need no account and pay nothing per message.
 
 > **Early beta.** Expect rough edges. So far it has only been used on one PC.
@@ -55,14 +57,25 @@ The longest chat measured at 128K held 111,000 tokens. You can change the contex
 
 These come from real building chats on this PC, from 15 to 17 December 2026. They count every reply of 300 tokens or more, thinking included, from its first word to its last. Typical is the middle reply, and "most replies" leaves out the slowest and fastest 10%.
 
-The installer sets up Qwen 3.6 with Ollama. It does not install Strata or Qwen 4. Smaller PCs need a smaller model: see [Add a model](#add-a-model).
-
-Install these first:
-
-- [Ollama](https://ollama.com/download), which runs the AI model
-- [Node.js](https://nodejs.org) 22 or newer
+Smaller PCs need a smaller model: see [Add a model](#add-a-model). Lufas does not install Strata or Qwen 4.
 
 ## Install
+
+1. Download `Lufas-Setup.exe` from the [Releases page](https://github.com/iamjbpv/Lufas/releases) and open it. You need no Node.js, Chrome or administrator rights.
+2. Windows may warn about an unknown publisher, because the file is not signed yet. Press **More info**, then **Run anyway**.
+3. Choose an AI in the menu of the message box:
+   - **On your PC:** install [Ollama](https://ollama.com/download), then open **Add a model** to download one that suits your graphics card.
+   - **Online:** the free ones work right away, without a graphics card. Your messages go to the company that runs the model.
+
+Closing the window stops Lufas. It asks first when the AI is still working. Press **Alt** for the menu, which can restart Lufas. Links to websites open in your own browser.
+
+To update, run the newer setup file. Your chats and settings stay.
+
+New projects go in a `Lufas` folder in your Windows user folder. To work on something else, press **+** in the message box and choose **Add folder**.
+
+## Install from the source
+
+For people who want to change Lufas. You need [Node.js](https://nodejs.org) 22 or newer and [Ollama](https://ollama.com/download).
 
 1. Get the files:
 
@@ -79,13 +92,9 @@ Install these first:
 
 3. Double-click the **Lufas** icon on your desktop.
 
-Closing the window stops Lufas. It asks first when the AI is still working. Press **Alt** for the menu, which can restart Lufas. Links to websites open in your own browser.
-
-Already have an older Lufas? Get the new files with `git pull`, then run `.\install.cmd` again.
+To update, get the new files with `git pull`, then run `.\install.cmd` again.
 
 To use Lufas in your own browser instead, run `.\start.cmd`. It opens `http://127.0.0.1:5161`. Keep the black window open while you work, and close it to stop. This way, the Browser tab needs [Google Chrome](https://www.google.com/chrome/) and shows a live picture of each page, so it is less sharp and smooth than in the window.
-
-New projects go in a `Lufas` folder in your Windows user folder. To work on something else, press **+** in the message box and choose **Add folder**.
 
 ## Try it
 
@@ -164,8 +173,6 @@ From the git folder, chats, saved Artifacts and settings stay in that folder, in
 ## Make the setup file
 
 Run `install.cmd` once, then `installer\build.cmd`. It makes `dist\Lufas-Setup.exe` (about 170 MB), which installs Lufas for one Windows user, without Node.js, Chrome or administrator rights. Ollama and a model are still separate.
-
-The file is not signed yet, so Windows may warn about an unknown publisher. There is no ready-made download yet, because it has not been tried on another PC.
 
 ## Built with
 
