@@ -571,7 +571,7 @@ async function whereOf(request, dir) {
     const steps = res.ok ? (await res.json()).flatMap(m => m.parts).filter(p => p.type === 'tool') : [];
     const step = steps.find(p => p.callID === callID);
     if (!step) return { dir, appDir };
-    const made = steps.filter(p => p.tool === 'browser_browser_take_screenshot' && p.state?.status === 'completed')
+    const made = steps.filter(p => /^browser_(browser_)?take_screenshot$/.test(p.tool) && p.state?.status === 'completed')
       .map(p => /\]\(\.[\\/]([\w.-]+\.(?:png|jpe?g))\)/i.exec(p.state.output || '')?.[1]).filter(Boolean);
     return { dir, appDir, made, step: { tool: 'bash', input: step.state?.input } };
   }

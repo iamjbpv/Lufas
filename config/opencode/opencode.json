@@ -19,16 +19,16 @@
     "task": false,
     "todowrite": false,
     "skill": false,
-    "browser_browser_emulate_media": false,
-    "browser_browser_drop": false,
-    "browser_browser_drag": false,
-    "browser_browser_network_requests": false,
-    "browser_browser_network_request": false,
-    "browser_browser_fill_form": false,
-    "browser_browser_hover": false,
-    "browser_browser_file_upload": false,
-    "browser_browser_navigate_back": false,
-    "browser_browser_close": false
+    "browser_emulate_media": false,
+    "browser_drop": false,
+    "browser_drag": false,
+    "browser_network_requests": false,
+    "browser_network_request": false,
+    "browser_fill_form": false,
+    "browser_hover": false,
+    "browser_file_upload": false,
+    "browser_navigate_back": false,
+    "browser_close": false
   },
   "provider": {
     "ollama": {
@@ -159,7 +159,7 @@
       "type": "local",
       "command": [
         "node",
-        "{env:TINKERDECK_HOME}/browser-tool/node_modules/@playwright/mcp/cli.js",
+        "{env:TINKERDECK_HOME}/workspace/browser-tools.js",
         "--cdp-endpoint",
         "http://127.0.0.1:5163",
         "--output-dir",
