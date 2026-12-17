@@ -40,14 +40,16 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 
 ### Speed on this PC
 
-| Model | Runs through | Tokens a second | Reading a long prompt | 3 coding problems |
-|---|---|---|---|---|
-| **Qwen 4 35B A3B**, uncensored, about 3-bit (`gsq-rco-iq3_xxs`) | **Strata** | **120** | 6 s | 3 of 3, 10 to 31 s each |
-| **Qwen 3.6**, 23 GB (the default model) | **Ollama** | 56 | 17 s | 3 of 3, 108 to 254 s each |
+| | Qwen 4 35B A3B | Qwen 3.6 (default) |
+|---|---|---|
+| **Runs through** | Strata, with MTP on | Ollama |
+| **Version** | `gsq-rco-iq3_xxs`, about 3-bit, uncensored | `qwen3.6`, 23 GB |
+| **Typical speed** | **209 tokens a second** | **53 tokens a second** |
+| **Most replies** | 163 to 287 | 35 to 59 |
+| **In long chats** (64K and more) | 201 | Not measured |
+| **Measured on** | 460 replies, 1,660,639 tokens | 45 replies, 111,884 tokens |
 
-Measured on 16 December 2026 with a 64K context size. Each test ran once, with a game open in the background, so treat the numbers as a guide. Strata also guesses words ahead (MTP), which makes it faster.
-
-In everyday Lufas chats, Qwen 4 in Strata was faster: about 200 tokens a second, the middle of 209 replies. These count thinking too.
+These come from real building chats on this PC, from 15 to 17 December 2026. They count every reply of 300 tokens or more, thinking included, from its first word to its last. Typical is the middle reply, and "most replies" leaves out the slowest and fastest 10%. The wait before the first word is not included: typically 3.6 seconds for Qwen 4 and 6.3 seconds for Qwen 3.6.
 
 The installer sets up Qwen 3.6 with Ollama. It does not install Strata or Qwen 4. Smaller PCs need a smaller model: see [Use another model](#use-another-model).
 
