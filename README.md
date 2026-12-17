@@ -16,7 +16,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 ## What it does
 
 - **Add the models you want.** Use one already on your PC, download one that suits your graphics card, or connect an online one with your own key. Switch between them from a menu: see [Add a model](#add-a-model).
-- **Its own window.** Open Lufas with its desktop icon. It starts and stops everything for you.
+- **Its own window.** Open Lufas with its desktop icon. It starts and stops everything for you. If Ollama closes, Lufas starts it again when a chat needs it, and the AI goes on with its work.
 - **Builds and edits real projects.** The AI reads your files, writes code, runs commands and fixes its mistakes.
 - **Artifacts.** Plans, designs, charts, small games and 3D scenes open beside the chat. Move around, zoom, leave notes, go back to older versions, view the code or download them. Each chat shows only its own artifacts. **Your library** lists all of them and takes you to the chat that made one.
 - **Plan first.** Switch it on, and the AI writes a plan instead of building. It cannot change files or run commands until you press **Start building**. Then each step is ticked after the AI has tested it.
@@ -152,7 +152,6 @@ Lufas usually says on screen what is wrong and what to do. For the rest:
 
 | Problem | Try this |
 |---|---|
-| "Cannot connect to API" | Ollama closed while you were chatting. Open **Add a model**, press **Start Ollama**, then send your message again |
 | Replies are very slow | Close games and other programs that use the graphics card. Or choose a smaller context size in **Add a model**, or a smaller model |
 | Lufas does not start | Make sure nothing else is using ports 5160 to 5163. The reason is often in `engine.log` or `page.log`, in the `.opencode-home` folder |
 

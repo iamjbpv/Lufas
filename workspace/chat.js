@@ -241,6 +241,7 @@ function setStatus(status) {
   if (finished) refreshSessions();
   chat.retry = status.type === 'retry' ? status.message : '';
   chat.retryAt = status.type === 'retry' ? status.next : 0;
+  if (chat.retry && /connect/i.test(chat.retry)) loadInstalled(); // why it cannot be reached
   drawStatus();
   drawMeta();
 }
@@ -746,6 +747,12 @@ function drawAll() {
 
 // A busy service is tried again within seconds. A used-up limit can take hours, so then say what to do.
 function retryText() {
+  // The server starts the model's program again: see revive() in server.js.
+  const local = currentModel() && !isOnline(currentModel());
+  if (local && /cannot connect|unable to connect|refused|reset|fetch failed/i.test(chat.retry)) {
+    const name = currentModel().provider === 'ollama' ? 'Ollama' : 'Strata';
+    return chat.ollamaOff && name === 'Ollama' ? `${chat.ollamaOff}. The AI goes on when it is back, or press Stop.` : `${name} stopped. Lufas is starting it again, then the AI goes on by itself…`;
+  }
   if (!chat.retryAt || chat.retryAt - Date.now() < 60000) return `Trying again: ${chat.retry}`;
   const when = new Date(chat.retryAt), today = when.toDateString() === new Date().toDateString();
   const time = when.toLocaleString([], { ...(today ? {} : { weekday: 'short' }), hour: 'numeric', minute: '2-digit' });
@@ -978,7 +985,7 @@ async function send(force) {
       // Only one local model fits on the graphics card, so the server swaps them first.
       chat.loading = model.name.replace(/\s*\(.*\)$/, '');
       drawStatus();
-      const ready = await fetch('/api/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: model.provider }) });
+      const ready = await fetch('/api/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: model.provider, model: model.id }) });
       if (!ready.ok) throw new Error((await ready.json().catch(() => ({}))).error || 'The model did not start.');
       if (chat.sending === draft) { chat.loading = ''; if (!chat.busy) chat.startedAt = Date.now(); drawStatus(); }
     }

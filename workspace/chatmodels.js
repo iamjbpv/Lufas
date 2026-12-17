@@ -153,6 +153,21 @@ function create(deps) {
     return found.sort((a, b) => Boolean(b.menuId) - Boolean(a.menuId) || a.name.localeCompare(b.name));
   }
 
+  // Names of Ollama's models, read from its folder while it is closed.
+  function onDisk() {
+    const root = path.join(modelFolder(), 'manifests');
+    const found = [];
+    const walk = (folder, parts) => {
+      for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
+        if (item.isDirectory()) walk(path.join(folder, item.name), [...parts, item.name]);
+        else if (parts.length > 1) found.push(plain(`${parts.join('/')}:${item.name}`.replace(/^registry\.ollama\.ai\/(library\/)?/, '')));
+      }
+    };
+    try { walk(root, []); } catch {}
+    return found;
+  }
+  const canWake = () => !missingDrive() && fs.existsSync(program());
+
   // The short reason for the AI menu.
   function whyOff() {
     const drive = missingDrive();
@@ -473,14 +488,20 @@ function create(deps) {
     online.forgetKey(company);
   }
 
-  async function startOllama() {
-    if (missingDrive() || !fs.existsSync(program())) throw new Error('Ollama cannot be started from here.');
-    spawn(program(), [], { detached: true, stdio: 'ignore' }).unref();
-    for (let i = 0; i < 20; i++) {
-      await wait(1000);
-      if (await ask('/api/tags', null, { method: 'GET', timeout: 2000 }).then(() => true, () => false)) return;
-    }
-    throw new Error('Ollama did not start. Open it from the Start menu.');
+  // Starts Ollama when it is closed. Several chats can ask at the same time, so they share one start.
+  let waking = null;
+  const answers = () => ask('/api/tags', null, { method: 'GET', timeout: 2000 }).then(() => true, () => false);
+  function wake() {
+    return waking ||= (async () => {
+      if (await answers()) return;
+      if (!canWake()) throw new Error(missingDrive() ? `Ollama keeps its models on drive ${missingDrive()}, and that drive is not connected. Connect it, or choose another model.` : `${whyOff()}. Choose another model.`);
+      spawn(program(), ['--hide'], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); // without its window
+      for (let i = 0; i < 30; i++) {
+        await wait(1000);
+        if (await answers()) return;
+      }
+      throw new Error('Ollama did not start. Open it from the Start menu.');
+    })().finally(() => { waking = null; });
   }
 
   const actions = {
@@ -489,7 +510,7 @@ function create(deps) {
     cancel, keep, again,
     dismiss: body => dismiss(body.files === true),
     remove: body => remove(body.id, body.files === true),
-    ollama: startOllama,
+    ollama: wake,
     key: async body => { await online.saveKey(body.company, body.key); return { models: await online.listModels(body.company) }; },
     list: async body => ({ models: await online.listModels(body.company) }),
     pick: body => addOnline(body.company, body.model),
@@ -499,7 +520,7 @@ function create(deps) {
   };
   const act = async (name, body) => ({ ...await actions[name](body || {}), ...await state() });
 
-  return { state, act, testing, whyOff, progress: () => job };
+  return { state, act, testing, whyOff, wake, namesWhileClosed: () => canWake() ? onDisk() : [], progress: () => job };
 }
 
 module.exports = { create, inMenu, cleanName, rate, chooseContext, ourName, ACTIONS: ['check', 'start', 'cancel', 'keep', 'again', 'dismiss', 'remove', 'ollama', 'key', 'list', 'pick', 'drop', 'forget', 'resize'] };

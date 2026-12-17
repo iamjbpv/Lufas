@@ -445,14 +445,64 @@ async function changeModels(req, res, action) {
 // The page asks for this before each message to a local model.
 async function prepareModel(req, res) {
   if (!req.headers.origin || !/^application\/json/.test(req.headers['content-type'] || '')) return sendJson(res, 403, { error: 'Not allowed' });
-  let provider;
-  try { ({ provider } = JSON.parse(await readBody(req))); } catch {}
+  let provider, model;
+  try { ({ provider, model } = JSON.parse(await readBody(req))); } catch {}
   if (provider !== 'strata' && provider !== 'ollama') return sendJson(res, 400, { error: 'Unknown model' });
   if (models3d.cardTaken()) return sendJson(res, 409, { error: 'The 3D AI is using the graphics card. Wait until it is ready, or press Cancel.' });
   if (addModel.testing()) return sendJson(res, 409, { error: 'A new model is being tested. Wait about a minute, or cancel it in Add a model.' });
+  if (provider === 'ollama') {
+    await addModel.wake();
+    if (model && !(await listModels()).includes(model)) return sendJson(res, 409, { error: 'Ollama does not have this model anymore. Choose another one, or get it back with Add a model.' });
+  }
   await qwen4.prepare(provider);
   sendJson(res, 200, {});
 }
+
+// When the program behind a local model stops in the middle of a chat, the engine keeps trying to reach it.
+// This starts the program again, and the chat then goes on by itself.
+const LOST = /cannot connect to api|unable to connect|econnrefused|econnreset|fetch failed/i;
+const revived = { ollama: [], strata: [] }; // when each was started again
+const reviving = new Set();
+async function revive(chat, dir) {
+  const messages = await opencode(`/session/${chat}/message`, dir);
+  const provider = messages.filter(m => m.info.role === 'user').pop()?.info.model?.providerID;
+  if (!revived[provider] || reviving.has(provider) || models3d.cardTaken()) return;
+  // Something is really wrong when it keeps stopping. Then the user decides.
+  revived[provider] = revived[provider].filter(time => Date.now() - time < 10 * 60000);
+  if (revived[provider].length >= 3) return;
+  reviving.add(provider);
+  try {
+    if (provider === 'ollama') {
+      if (await listModels().then(() => true, () => false)) return; // it is already back
+      revived.ollama.push(Date.now());
+      await addModel.wake();
+    } else {
+      revived.strata.push(Date.now());
+      await qwen4.prepare('strata');
+    }
+  } finally { reviving.delete(provider); }
+}
+async function watchChats() {
+  try {
+    const res = await fetch(`${OPENCODE}/global/event`);
+    const text = new TextDecoder();
+    let rest = '';
+    for await (const part of res.body) {
+      rest += text.decode(part, { stream: true });
+      const lines = rest.split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data:') || !line.includes('"session.status"')) continue;
+        let event;
+        try { event = JSON.parse(line.slice(5)); } catch { continue; }
+        const { type, properties } = event.payload || {};
+        if (type === 'session.status' && properties.status?.type === 'retry' && LOST.test(properties.status.message)) revive(properties.sessionID, event.directory).catch(() => {});
+      }
+    }
+  } catch {}
+  setTimeout(watchChats, 3000); // the engine was restarted, or is still starting
+}
+watchChats();
 
 // Clicks and keys for the AI's browser. Only this page may send them.
 async function browserInput(req, res) {
@@ -606,7 +656,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && route === '/api/models') {
       // Without Ollama, the other models still work. The menu then says why its models cannot run.
       let names = [], off = '';
-      try { names = await listModels(); } catch { off = addModel.whyOff(); }
+      try { names = await listModels(); } catch {
+        names = addModel.namesWhileClosed(); // they can be chosen: Ollama is started with the next message
+        if (!names.length) off = addModel.whyOff();
+      }
       return sendJson(res, 200, { names: [...names, ...strata.models()], off });
     }
     if (req.method === 'GET' && route === '/api/add-model') return sendJson(res, 200, await addModel.state());

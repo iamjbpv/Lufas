@@ -40,7 +40,7 @@ if defined HAVE_PAGE if defined HAVE_CHAT (
     exit /b
 )
 
-curl.exe -s -o nul --max-time 3 http://127.0.0.1:11434/ || echo Ollama is not running. Open Ollama, or the AI cannot answer.
+curl.exe -s -o nul --max-time 3 http://127.0.0.1:11434/ || echo Ollama is closed. Lufas starts it when a chat needs it.
 echo Keep this window open while you use the workspace. Close it to stop.
 start "" /b cmd /c "ping -n 5 127.0.0.1 >nul & start "" "%PAGE%""
 if defined HAVE_CHAT (
