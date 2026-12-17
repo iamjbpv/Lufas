@@ -4,9 +4,12 @@
 // new start with what failed, the first sign of trouble and the words of the user. If it gets stuck again, it may only
 // tell the user in words what works and what does not. The user never has to find out what to type.
 // A step that works but gives exactly the same answer each time is also a loop: advice from 3, refused from 6.
+// Looking at the page again and again after a change, without changing anything, is a loop too, even when every answer
+// is a little different. In real chats, good checks took up to about 20 steps in a row, and stuck ones 68 and 100.
 // The counting starts again when the user writes something.
 const ADVICE = 3, STOP = 5, REFUSE = 7, SAME = 6, END = 3; // END: refused steps before the chat is stopped
-const REFUSED = 'Lufas refused this step';
+const LOOK_ADVICE = [20, 30], LOOK_STOP = 40, LOOK_REFUSE = 50; // browser steps in a row after a change
+const REFUSED = 'Lufas refused this step', TOO_MANY = 'checks in a row without a change';
 const HELP = 'Lufas help:', REPORT = 'Lufas report:'; // chat.js knows these too
 const begins = (message, mark) => message.info.role === 'user' && message.parts.some(p => p.type === 'text' && p.synthetic && p.text.startsWith(mark));
 const ownText = ({ info, parts }) => info.role !== 'user' ? '' : parts.filter(p => p.type === 'text' && !p.synthetic).map(p => p.text).join('\n').trim();
@@ -45,16 +48,24 @@ const keyOf = (tool, input) => `${tool}${JSON.stringify(input, Object.keys(input
 
 // Goes through the chat and gives each failure its number. Returns the failures, and how often each answer was the same.
 function count(messages, note) {
-  let fails = [], reads = new Map();
+  let fails = [], reads = new Map(), looks = { on: false, n: 0, refused: 0 };
   for (const { info, parts } of messages) {
     if (info.role === 'user') {
-      if (ownText({ info, parts }) || begins({ info, parts }, HELP)) { fails = []; reads = new Map(); }
+      // Only after a change: an AI that looks something up on websites may take as many steps as it needs.
+      if (ownText({ info, parts }) || begins({ info, parts }, HELP)) { fails = []; reads = new Map(); looks = { on: !ownText({ info, parts }), n: 0, refused: 0 }; }
       continue;
     }
     for (const part of parts) {
       if (part.type !== 'tool' || !['completed', 'error'].includes(part.state?.status)) continue;
       const { state, tool } = part;
       if (/aborted/i.test(state.error || '')) continue; // the user pressed Stop
+      if (String(state.error).includes(TOO_MANY)) { looks.refused++; continue; }
+      if (state.status === 'completed' && (CHANGES.includes(tool) || tool === 'artifact_step')) looks = { on: true, n: 0, refused: 0 };
+      else if (looks.on && tool.startsWith('browser_')) {
+        looks.n++;
+        if (LOOK_ADVICE.includes(looks.n)) note(part, `\n\n[Lufas: these are ${looks.n} ${TOO_MANY}. If you know what is wrong, fix it now. If everything works, stop checking and answer the user.]`);
+        if (looks.n === LOOK_STOP) note(part, `\n\n[Lufas: these are ${looks.n} ${TOO_MANY}. Stop checking. Make the fix now, or answer the user: what works, what does not, and what you could not check.]`);
+      }
       if (!failed(part)) {
         const step = look(tool, state.input);
         // It works now, so failures like it no longer count. One click that works says that clicking works.
@@ -77,7 +88,7 @@ function count(messages, note) {
       if (n >= ADVICE && !refused) note(part, advice(tool, n));
     }
   }
-  return { fails, reads };
+  return { fails, reads, looks };
 }
 
 const short = (value, size) => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > size ? `${text.slice(0, size)}…` : text; };
@@ -142,10 +153,10 @@ export const LoopStop = async ({ client, directory }) => ({
   },
   'tool.execute.before': async ({ tool, sessionID }, { args }) => {
     const chat = { path: { id: sessionID }, query: { directory } };
-    let data = [], fails = [], reads = new Map();
+    let data = [], fails = [], reads = new Map(), looks = { n: 0 };
     try {
       ({ data } = await client.session.messages(chat));
-      ({ fails, reads } = count(data, () => {}));
+      ({ fails, reads, looks } = count(data, () => {}));
     } catch { return; } // when it cannot tell, the step runs as usual
     const asked = data.findLastIndex(m => m.info.role === 'user');
 
@@ -173,6 +184,10 @@ export const LoopStop = async ({ client, directory }) => ({
     if (asked >= 0 && begins(data[asked], REPORT)) {
       if (toolParts(data.slice(asked)).filter(p => String(p.state.error).includes(REFUSED)).length >= END - 1) end();
       throw new Error(`${REFUSED}, because this attempt has ended. Answer the user in words now, without tools.`);
+    }
+    if (tool.startsWith('browser_') && looks.n >= LOOK_REFUSE) {
+      if (looks.refused >= END - 1) end(`${looks.n} ${TOO_MANY}`);
+      throw new Error(`${REFUSED}, because you made ${looks.n} ${TOO_MANY}. Fix what you found, or answer the user now in plain words: what works, what does not, and what you could not check.`);
     }
     const again = reads.get(keyOf(tool, args));
     if (again?.n >= SAME - 1) {

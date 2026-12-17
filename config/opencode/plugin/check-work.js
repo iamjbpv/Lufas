@@ -10,13 +10,20 @@ const NO_TEST = /\b(?:do ?n[o']?t|no need to|without|stop|never)\s+(?:(?:run|do|
 // What is still unchecked in this turn: 'page', 'code', 'errors' or ''.
 function unchecked(messages) {
   let open = '', name = '';
+  const places = new Map(); // the addresses of the changed pages, as the artifact tools gave them
   for (const { info, parts } of messages) {
     if (info.role !== 'assistant') continue;
     for (const { type, tool, state } of parts) {
       if (type !== 'tool') continue;
       if (tool === 'artifact_make_3d' || tool === 'question') return { open: '' }; // the AI has to stop here
       const done = state?.status === 'completed', file = String(state?.input?.filePath || '');
-      if (done && PAGE_TOOLS.includes(tool)) { open = 'page'; name = state.input?.title || state.input?.id || 'the artifact'; }
+      if (done && PAGE_TOOLS.includes(tool)) {
+        const given = [...String(state.output || '').matchAll(/(http:\/\/127\.0\.0\.1:\d+\/page\/([a-z0-9-]+)\/)(\d+)((?:\/[a-z0-9-]+)?)(?=[\s,.]|$)/g)];
+        if (!given.length) continue; // only a title, a note or an empty screen of a board: there is nothing to open
+        open = 'page'; name = state.input?.title || state.input?.id || 'the artifact';
+        for (const [, front, id, version, frame] of given) places.set(id + frame, { id, front, version, frame });
+        for (const place of places.values()) if (place.id === given[0][2]) place.version = given[0][3]; // always the newest version
+      }
       else if (done && ['write', 'edit'].includes(tool) && PAGE_FILE.test(file)) { open = 'page'; name = file; }
       else if (done && ['write', 'edit'].includes(tool) && CODE_FILE.test(file)) { if (open !== 'page') { open = 'code'; name = file; } }
       else if (LOOKS.test(tool) && open) {
@@ -27,11 +34,11 @@ function unchecked(messages) {
       } else if (done && tool === 'bash' && open === 'code' && !state.metadata?.exit) open = 'looked';
     }
   }
-  return { open: open === 'looked' ? '' : open, name };
+  return { open: open === 'looked' ? '' : open, name, at: [...places.values()].slice(-4).map(p => `${p.front}${p.version}${p.frame}`).join(' , ') };
 }
 
 const ASK = {
-  page: name => `you changed ${name}, but you have not looked at it since. Open it in the browser tools now, take a screenshot and look at it, click the main buttons and read the console messages.`,
+  page: (name, at) => `you changed ${name}, but you have not looked at it since. Open ${at || 'it'} in the browser tools now, take a screenshot and look at it, click the main buttons and read the console messages.`,
   code: name => `you changed ${name}, but you have not run it since. Run it now, or open the app that uses it, and look at the result.`,
   errors: name => `you looked at ${name}, but the page showed errors. Read them with browser_console_messages and find out if something is broken.`,
 };
@@ -51,7 +58,7 @@ export const CheckWork = async ({ client, directory }) => ({
       const turn = all.slice(all.findLastIndex(own));
       if (turn.some(m => m.parts.some(p => p.type === 'text' && p.synthetic && p.text.startsWith(MARK)))) return;
       if (all.filter(own).slice(-8).some(m => m.parts.some(p => p.type === 'text' && !p.synthetic && NO_TEST.test(p.text)))) return;
-      const { open, name } = unchecked(turn);
+      const { open, name, at } = unchecked(turn);
       if (!open) return;
       // tool-text.js or the user may have sent something at the same moment. Then this is not needed now.
       await new Promise(done => setTimeout(done, 600));
@@ -61,7 +68,7 @@ export const CheckWork = async ({ client, directory }) => ({
       const last = all.map(m => m.info).filter(m => m.role === 'user').pop();
       await client.session.promptAsync({ path: { id }, query: { directory }, body: {
         model: last.model, agent: last.agent,
-        parts: [{ type: 'text', synthetic: true, text: `${MARK} ${ASK[open](name)}${THEN}` }],
+        parts: [{ type: 'text', synthetic: true, text: `${MARK} ${ASK[open](name, at)}${THEN}` }],
       } });
     } catch {} // the chat stays finished, as before
   },

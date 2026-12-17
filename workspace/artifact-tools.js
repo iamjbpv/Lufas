@@ -159,10 +159,14 @@ const PAGE = 'http://127.0.0.1:5162/page/';
 const size = i => `${Math.round(i.w)}x${Math.round(i.h)}`;
 function shownBoard(a, items) {
   const frames = items.filter(i => i.type === 'frame');
+  const changed = frames.filter(f => {
+    const now = artifacts.readFrame(a.id, a.version, f.id);
+    return now && now !== artifacts.readFrame(a.id, a.version - 1, f.id);
+  });
   const lost = artifacts.boardLinks(a.id);
   const files = frames.map(f => lostNote(artifacts.readFrame(a.id, a.version, f.id) || '')).find(Boolean) || '';
   return `Version ${a.version} of "${a.title}" is now shown to the user. Items on the board:\n${describe(items)}\n`
-    + (frames.length ? `Before you answer, open the frames you changed in the browser tools at the frame's size, take a screenshot and fix what is wrong: ${frames.map(f => `${f.title}: ${PAGE}${a.id}/${a.version}/${f.id}`).join(' , ')} . ` : '')
+    + (changed.length ? `Before you answer, open the frames you changed in the browser tools at the frame's size, take a screenshot and fix what is wrong: ${changed.map(f => `${f.title}: ${PAGE}${a.id}/${a.version}/${f.id}`).join(' , ')} . ` : 'No screen has changed, so there is nothing to open in the browser. ')
     + files
     + (lost.length ? `These buttons open a screen that is not on the board yet: ${lost.map(l => `data-go="${l.to}" in "${l.from}"`).join(', ')}. Add those screens, or change the names. ` : '')
     + `Artifact id: ${a.id}`;

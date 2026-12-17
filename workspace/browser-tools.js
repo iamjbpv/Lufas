@@ -4,6 +4,7 @@
 //
 // Playwright only shows the AI a screenshot when it gives no file name. With a name, the AI got a line of text
 // and said that the page looked good without ever seeing it. This adds the picture.
+// browser-page.js gives screenshots more time.
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -11,7 +12,7 @@ const readline = require('readline');
 
 const PLAYWRIGHT = path.join(__dirname, '..', 'browser-tool', 'node_modules', '@playwright', 'mcp', 'cli.js');
 const FRONT = 'browser_';
-const child = spawn(process.execPath, [PLAYWRIGHT, ...process.argv.slice(2)], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+const child = spawn(process.execPath, [PLAYWRIGHT, ...process.argv.slice(2), '--init-page', path.join(__dirname, 'browser-page.js')], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
 const real = new Set(); // the names Playwright uses
 const named = new Map(); // screenshots with a file name that are being taken: message id -> name
 const MAX_SHOT = 3 * 1024 * 1024;
