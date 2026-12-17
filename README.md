@@ -101,8 +101,11 @@ Open the AI menu in the message box and press **Add a model…**
 
 - **On this PC** lists the models Ollama already has. Adding one downloads nothing.
 - **Download** suggests a model for your graphics card, and takes any other name from Ollama or Hugging Face.
+- **Online** adds models from OpenRouter, Anthropic, OpenAI or Google with your own key. You pay that company directly, and your messages go to it. Windows encrypts the key for your user account, and Lufas adds it to each request itself, so opencode and the AI never get it.
 
-Lufas then picks a memory size and tests whether the model can read and change a file. One that cannot is offered as **Chat only**. Press **Remove** in the same window to take a model out again.
+For a model on this PC, Lufas then picks a memory size and tests whether the model can read and change a file. One that cannot is offered as **Chat only**. Press **Remove** in the same window to take a model out again.
+
+**Context size**, in the same list, is how much of a chat a model remembers before Lufas summarizes it. It is saved in `config/opencode/opencode.json`.
 
 The suggested models are in `workspace/chatmodels.json`.
 Qwen 4 is listed only on a PC that has Strata and its model files. The folders are set at the top of `workspace/strata.js`.

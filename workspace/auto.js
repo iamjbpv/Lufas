@@ -117,7 +117,7 @@ const RISKY = [
   /\bgit\s+(push|reset|clean|checkout|restore|rebase|branch\s+-d|stash\s+(drop|clear)|config)/i,
   /\b(ollama\s+(rm|pull|create|push|cp)|gh\s|start-process\b.*-verb)\b/i,
   SECRET_WORD,
-  /opencode\.json|\.opencode-home|agents\.md/i,
+  /opencode\.json|\.opencode-home|agents\.md|protecteddata/i, // settings and saved keys
   /(foreach-object|%)\s+['"]?(delete|kill|stop|close|terminate|moveto|copyto|invoke)/i,
   /&\s*[$(]/, // runs something whose name is not visible here
   /[a-z]`[^nrt0abfv"'$`\s]/i, // a command name hidden with backticks
@@ -240,7 +240,10 @@ const FAR_PLACES = [
 const HIDDEN_STEPS = [
   /scriptblock|\.invoke\w*\(|executioncontext|invoke-item|start-process(?!\s+(-windowstyle\s+hidden\s+)?(-filepath\s+)?['"]?(node|python)\b)/i,
   /(^|[\n;{(|]\s*)\.\s+\S/, // loads another script
-  /comobject|diagnostics\.process|wmiclass|invoke-(wmi|cim)method|reflection|\bdllimport\b|\[activator\]|frombase64string|\[char\]/i,
+  /comobject|diagnostics\.process|wmiclass|invoke-(wmi|cim)method|reflection|\bdllimport\b|\[activator\]|frombase64string/i,
+  // Letters written as numbers can spell a hidden command. Accented and foreign letters, tabs and new lines cannot.
+  /\[char(\[\])?\](?!\s*(?:0x0*(?:[89a-f][0-9a-f]|[1-9a-f][0-9a-f]{2,3})|12[89]|1[3-9]\d|[2-9]\d\d|[1-9]\d{3,4}|9|10|13)\b)/i,
+  /(^|[\n;{(|=])\s*&\s*['"]/, // runs something by a name in quotes
   /\b(new|set)-(alias|psdrive)\b|\bsubst\b|\bmklink\b|symboliclink|junction/i,
   /\b(cmd|powershell|pwsh|bash|cscript|wscript|mshta|rundll32|regsvr32)\b/i,
   /[a-z]`[a-z]/i,
@@ -255,7 +258,8 @@ const safeScript = (text, where) => Boolean(text?.trim()) && staysInside(text, w
 // Why a script still needs an answer.
 function whyScript(text, where) {
   if (!text) return 'it could not read this script';
-  const reason = REASONS.find(([pattern]) => pattern.test(text))?.[1] || (staysInside(text, where) ? 'it could not tell if everything in it is safe' : 'it may use files outside the project folder');
+  const hidden = HIDDEN_STEPS.map(rule => rule.exec(text)?.[0].trim().slice(0, 40)).find(Boolean);
+  const reason = REASONS.find(([pattern]) => pattern.test(text))?.[1] || (hidden && `it uses “${hidden}”, which can hide what it does`) || (staysInside(text, where) ? 'it could not tell if everything in it is safe' : 'it may use files outside the project folder');
   return `it read the script, and ${reason}`;
 }
 

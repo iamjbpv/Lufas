@@ -12,6 +12,24 @@
     "max_lines": 600,
     "max_bytes": 16000
   },
+  "compaction": {
+    "preserve_recent_tokens": 5000
+  },
+  "tools": {
+    "task": false,
+    "todowrite": false,
+    "skill": false,
+    "browser_browser_emulate_media": false,
+    "browser_browser_drop": false,
+    "browser_browser_drag": false,
+    "browser_browser_network_requests": false,
+    "browser_browser_network_request": false,
+    "browser_browser_fill_form": false,
+    "browser_browser_hover": false,
+    "browser_browser_file_upload": false,
+    "browser_browser_navigate_back": false,
+    "browser_browser_close": false
+  },
   "provider": {
     "ollama": {
       "npm": "@ai-sdk/anthropic",
@@ -68,8 +86,11 @@
             ]
           },
           "limit": {
-            "context": 65536,
-            "output": 20480
+            "context": 131072,
+            "output": 32000
+          },
+          "options": {
+            "reasoning_budget_tokens": 12000
           }
         }
       }
@@ -92,7 +113,9 @@
       "mode": "primary",
       "description": "Only talks. For models that cannot use tools.",
       "prompt": "You are Lufas, a helpful assistant on the user's own PC. Answer in plain words. You cannot open files, run commands, use the browser or build things in this chat. If the user asks for that, say so in one sentence, and tell them to choose another model in the AI menu.",
-      "permission": { "*": "deny" }
+      "permission": {
+        "*": "deny"
+      }
     },
     "title": {
       "disable": true

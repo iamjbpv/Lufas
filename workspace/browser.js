@@ -25,6 +25,7 @@ const viewers = new Map(); // open live views -> the chat each one shows
 let current = ''; // the tab being shown
 let session = ''; // its control session
 let size = null; // its width and height in page pixels
+let room = null; // the width and height of the Browser tab, so the page fills it
 let dialog = null; // an open alert or question
 let userActed = 0;
 let aiMoves = 0; // rises when the AI opens a page the user asked for
@@ -176,16 +177,25 @@ async function show(id) {
     session = sessionId;
     act('Page.enable');
     act('Page.bringToFront');
+    fit();
     film();
   } catch {}
 }
 
 /* Live view */
 
+// Gives the shown page the size of the Browser tab. Pictures keep the size from when they were started, so start them again.
+async function fit() {
+  const on = session;
+  if (!room || !on) return;
+  try { await send('Emulation.setDeviceMetricsOverride', { width: room.w, height: room.h, deviceScaleFactor: 1, mobile: false }, on); } catch { return; }
+  for (const wait of [0, 300]) setTimeout(() => { if (session === on) film(); }, wait); // the second one is for a slow page
+}
+
 // Starting again makes Chrome send a picture even when the page is not changing.
 function film() {
   act('Page.stopScreencast');
-  if (viewers.size) act('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1600, maxHeight: 1600 });
+  if (viewers.size) act('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 2560, maxHeight: 2560 });
 }
 
 const write = (view, event, data) => view.write(`event: ${event}\ndata: ${data}\n\n`);
@@ -253,6 +263,12 @@ async function step(by) {
 
 function input(event) {
   const { kind } = event;
+  if (kind === 'size') {
+    const next = { w: Math.round(number(event.w, 320, 2560)), h: Math.round(number(event.h, 240, 2560)) };
+    if (next.w === room?.w && next.h === room?.h) return;
+    room = next;
+    return fit();
+  }
   const owner = CHAT.test(event.owner || '') ? event.owner : '';
   // A new chat got its real id, or was left without sending anything.
   if (kind === 'adopt' && owner && CHAT.test(event.to || '')) {

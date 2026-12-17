@@ -1,6 +1,6 @@
 // The "Add a model" window. The server (chatmodels.js) does the work. This draws it.
 // Uses $ and el from markdown.js, and loadModels and drawModels from chat.js.
-const adder = { state: null, tab: 'here', view: 'list', found: null, checking: false, busy: '', error: '', confirm: '', text: '', timer: 0, finished: '' };
+const adder = { state: null, tab: 'here', view: 'list', found: null, checking: false, busy: '', error: '', confirm: '', text: '', timer: 0, finished: '', company: 'openrouter', key: '', search: '', models: {} };
 
 const RATINGS = { good: 'Runs well', slow: 'Slow', big: 'Too big', chat: 'Chat only' };
 const WORKING = ['download', 'setup', 'test', 'add'];
@@ -38,10 +38,12 @@ async function actAdder(action, body = {}) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'That did not work. Try again.');
     if (action === 'check') adder.found = data.found;
+    if (data.models) { adder.models[body.company] = data.models; adder.key = ''; }
+    if (action === 'forget') delete adder.models[body.company];
     adder.confirm = '';
     if (action === 'start') { adder.view = 'job'; adder.found = null; adder.text = ''; }
     takeAdder(data);
-    if (action === 'remove') loadModels();
+    if (['remove', 'pick', 'drop', 'forget', 'resize'].includes(action)) loadModels();
     readAdder();
   } catch (error) { adder.error = error.message; }
   adder.busy = '';
@@ -76,9 +78,20 @@ const button = (text, onclick, props = {}) => el('button', { type: 'button', tex
 const rating = kind => el('span', { className: `rating ${kind}`, textContent: RATINGS[kind] });
 const buttons = (...all) => el('div', { className: 'buttons' }, ...all);
 
-function modelRow(model, about, right) {
-  return el('li', {}, el('div', { className: 'what' }, el('b', { textContent: model.name }), el('small', { textContent: about })), rating(model.tools === false ? 'chat' : model.rating), el('div', { className: 'do' }, ...right));
+// How much the model remembers before Lufas summarizes the chat.
+function sizeLine(model) {
+  if (!model.sizes) return null;
+  const name = n => `${Math.round(n / 1024)}k`;
+  return el('label', { className: 'size' }, el('span', { textContent: 'Context size' }),
+    el('select', { disabled: Boolean(adder.busy) || working(), ariaLabel: `Context size of ${model.name}`, onchange: event => actAdder('resize', { id: model.menuId, size: Number(event.target.value) }) },
+      ...model.sizes.map(n => new Option(name(n), n, n === model.context, n === model.context))),
+    el('small', { textContent: adder.busy === 'resize' ? 'Saving…' : '' }));
 }
+
+function modelRow(model, about, right) {
+  return el('li', {}, el('div', { className: 'what' }, el('b', { textContent: model.name }), el('small', { textContent: about })), rating(model.tools === false ? 'chat' : model.rating), el('div', { className: 'do' }, ...right), sizeLine(model));
+}
+const sizeNote = () => el('p', { className: 'note', textContent: 'A bigger context size remembers more of a long chat, but needs more memory and can be slower. If a model gets slow or does not start, choose a smaller one.' });
 
 function drawPc({ pc }) {
   const card = pc.name ? `${pc.name} with ${pc.card} GB` : 'No NVIDIA card found';
@@ -91,9 +104,9 @@ function drawOff(state) {
 }
 
 function drawHere(state) {
-  if (state.off) return [drawOff(state), state.local.length ? el('ul', { className: 'models' }, ...state.local.map(hereRow)) : null];
+  if (state.off) return [drawOff(state), state.local.length ? el('ul', { className: 'models' }, ...state.local.map(hereRow)) : null, state.local.some(m => m.sizes) ? sizeNote() : null];
   if (!state.local.length) return [el('p', { className: 'note', textContent: 'No models yet. Get one on the Download tab.' })];
-  return [drawPc(state), el('ul', { className: 'models' }, ...state.local.map(hereRow)),
+  return [drawPc(state), el('ul', { className: 'models' }, ...state.local.map(hereRow)), state.local.some(m => m.sizes) ? sizeNote() : null,
     el('p', { className: 'note', textContent: 'Lufas looks in Ollama on this PC. Adding a model you already have downloads nothing.' })];
 }
 
@@ -144,6 +157,59 @@ async function useNew(id) {
   adder.busy = '';
   $('adder').close();
   actAdder('dismiss');
+}
+
+/* The Online tab: the user's own account at a company */
+
+const money = n => `$${n >= 1 ? +n.toFixed(2) : +n.toPrecision(3)}`;
+function priceOf({ cost }) {
+  if (!cost) return 'Price not known';
+  return cost.input || cost.output ? `${money(cost.input)} in, ${money(cost.output)} out` : 'Free';
+}
+
+function pickCompany(id) {
+  Object.assign(adder, { company: id, key: '', search: '', error: '', confirm: '' });
+  if (adder.state.companies.find(c => c.id === id).hasKey && !adder.models[id]) actAdder('list', { company: id });
+  else drawAdder();
+}
+
+function onlineRow(model, company) {
+  const about = `${priceOf(model)}. ${model.tools ? `Uses tools${model.pictures ? ', reads pictures' : ''}` : 'Cannot use tools, so it can only talk'}`;
+  const added = company.added.includes(model.id);
+  return el('li', {}, el('div', { className: 'what' }, el('b', { textContent: model.name }), el('small', { textContent: about })),
+    el('div', { className: 'do' }, button(added ? 'Remove' : 'Add', () => actAdder(added ? 'drop' : 'pick', { company: company.id, model: model.id }), { ariaLabel: `${added ? 'Remove' : 'Add'} ${model.name}` })));
+}
+
+function drawOnlineTab({ companies }) {
+  const company = companies.find(c => c.id === adder.company);
+  const choose = el('select', { id: 'companyPick', disabled: Boolean(adder.busy), onchange: event => pickCompany(event.target.value) },
+    ...companies.map(c => new Option(`${c.name}${c.hasKey ? ' (key saved)' : ''}`, c.id, c.id === company.id, c.id === company.id)));
+  const top = [
+    el('div', { className: 'notice' }, el('b', { textContent: 'Your messages leave this PC' }), el('p', {}, el('small', { textContent: 'They go to the company you choose, with the files and pictures the AI reads. You pay that company directly.' }))),
+    el('div', { className: 'field' }, el('label', { htmlFor: 'companyPick', textContent: 'Company' }), choose),
+  ];
+  if (!company.hasKey) {
+    return [...top, el('form', { className: 'field', onsubmit: event => { event.preventDefault(); actAdder('key', { company: company.id, key: adder.key }); } },
+      el('label', { htmlFor: 'companyKey', textContent: `Your ${company.name} key` }),
+      el('div', {}, el('input', { id: 'companyKey', type: 'password', value: adder.key, placeholder: 'Paste it here', autocomplete: 'off', spellcheck: false, required: true, oninput: event => { adder.key = event.target.value; } }),
+        el('button', { className: 'primary', textContent: adder.busy === 'key' ? 'Checking…' : 'Check key', disabled: Boolean(adder.busy) })),
+      el('small', {}, 'Stored encrypted on this PC. The AI is never given it. Checking costs nothing. ', el('a', { href: company.keyPage, target: '_blank', rel: 'noreferrer', textContent: 'Get a key' })))];
+  }
+  if (adder.confirm === 'key') {
+    return [...top, el('p', {}, el('b', { textContent: `Forget your ${company.name} key?` }), ' Its models also leave your menu. The key keeps working at the company until you delete it there.'),
+      buttons(button('Keep it', () => { adder.confirm = ''; drawAdder(); }, { className: 'primary' }), button('Forget key', () => actAdder('forget', { company: company.id })))];
+  }
+  const saved = el('div', { className: 'savedKey' }, el('span', { className: 'rating good', textContent: 'Key saved' }), button('Forget key', () => { adder.confirm = 'key'; drawAdder(); }));
+  const models = adder.models[company.id];
+  if (!models) return [...top, saved, el('p', { className: 'note', textContent: adder.busy ? 'Reading the models…' : 'The models could not be read.' }), adder.busy ? null : button('Try again', () => actAdder('list', { company: company.id }))];
+  const words = adder.search.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = models.filter(m => words.every(w => `${m.name} ${m.id}`.toLowerCase().includes(w))).sort((a, b) => company.added.includes(b.id) - company.added.includes(a.id));
+  return [...top, saved,
+    el('div', { className: 'field' }, el('label', { htmlFor: 'modelSearch', textContent: 'Models' }),
+      el('input', { id: 'modelSearch', value: adder.search, placeholder: `Search ${models.length} models`, autocomplete: 'off', spellcheck: false, oninput: event => { adder.search = event.target.value; drawAdder(); } }),
+      el('small', { textContent: 'Prices are for a million tokens, about 750,000 words. Building an app can use several million, because each step sends the chat again.' })),
+    found.length ? el('ul', { className: 'models' }, ...found.slice(0, 30).map(m => onlineRow(m, company))) : el('p', { className: 'note', textContent: 'No model has that name.' }),
+    found.length > 30 ? el('p', { className: 'note', textContent: `${found.length - 30} more. Search to find them.` }) : null];
 }
 
 function jobTitle(job) {
@@ -206,20 +272,23 @@ function drawAdder() {
   $('adderTabs').hidden = Boolean(job);
   $('adderHere').setAttribute('aria-selected', adder.tab === 'here');
   $('adderGet').setAttribute('aria-selected', adder.tab === 'get');
+  $('adderOnline').hidden = !state?.companies; // not before the server knows about them
+  $('adderOnline').setAttribute('aria-selected', adder.tab === 'online');
   $('adderError').textContent = adder.error;
   $('adderError').hidden = !adder.error;
-  const parts = !state ? [el('p', { className: 'note', textContent: 'Looking at your PC…' })] : job ? drawJob(job) : adder.tab === 'here' ? drawHere(state) : drawDownload(state);
+  const parts = !state ? [el('p', { className: 'note', textContent: 'Looking at your PC…' })] : job ? drawJob(job) : adder.tab === 'here' ? drawHere(state) : adder.tab === 'get' ? drawDownload(state) : drawOnlineTab(state);
   // Keep the place of the keyboard, because this is drawn again every second during a download.
-  const all = [...$('adderBody').querySelectorAll('button, input')], place = all.indexOf(document.activeElement), caret = document.activeElement?.selectionStart;
+  const all = [...$('adderBody').querySelectorAll('button, input, select')], place = all.indexOf(document.activeElement), caret = document.activeElement?.selectionStart;
   const next = el('div', {}, ...parts.filter(Boolean));
   if (next.innerHTML !== $('adderBody').innerHTML) {
     $('adderBody').replaceChildren(...next.childNodes);
-    const now = [...$('adderBody').querySelectorAll('button, input')][place];
-    if (place >= 0 && now) { now.focus(); if (now.id === 'otherName') now.setSelectionRange(caret, caret); }
+    const now = [...$('adderBody').querySelectorAll('button, input, select')][place];
+    if (place >= 0 && now) { now.focus(); if (now.localName === 'input') now.setSelectionRange(caret, caret); }
   }
 }
 
 $('adderHere').onclick = () => { Object.assign(adder, { tab: 'here', error: '', confirm: '' }); drawAdder(); };
 $('adderGet').onclick = () => { Object.assign(adder, { tab: 'get', error: '', confirm: '' }); drawAdder(); };
+$('adderOnline').onclick = () => { adder.tab = 'online'; if (adder.state) pickCompany(adder.company); };
 $('adderClose').onclick = () => $('adder').close();
 readAdder();

@@ -108,14 +108,15 @@ async function loadChat() {
 const currentModel = () => chat.models.find(m => m.id === chat.model);
 const isOnline = m => m.provider !== 'ollama' && m.provider !== 'strata';
 // From opencode's privacy page, December 2026: these may use chats to improve the model.
-const learns = m => isOnline(m) && /^(big-pickle|iceman|flint|tidepool)/.test(m.id);
+const isPaid = m => m.provider.startsWith('online-'); // with the user's own key
+const learns = m => isOnline(m) && !isPaid(m) && /^(big-pickle|iceman|flint|tidepool)/.test(m.id);
 const isInstalled = m => isOnline(m) || !chat.installed || chat.installed.includes(m.id);
 
 async function loadModels() {
   try {
     const [{ providers }, config] = await Promise.all([api('/config/providers'), api('/config')]);
     chat.models = providers.flatMap(p => Object.values(p.models).map(m => ({
-      id: m.id, provider: p.id, name: m.name, limit: m.limit.context,
+      id: m.id, provider: p.id, company: p.name, name: m.name, limit: m.limit.context,
       pictures: Boolean(m.capabilities?.input?.image), tools: m.capabilities?.toolcall !== false, isDefault: config.model === `${p.id}/${m.id}`,
     })));
     chat.hasPlanner = Boolean(config.agent?.planner);
@@ -125,8 +126,9 @@ async function loadModels() {
 
 async function loadInstalled() {
   try {
-    const names = await (await fetch('/api/models')).json();
+    const { names, off } = await (await fetch('/api/models')).json();
     chat.installed = Array.isArray(names) ? names : null;
+    chat.ollamaOff = off || '';
   } catch { chat.installed = null; }
   drawModels();
 }
@@ -138,14 +140,15 @@ function drawModels() {
   const groups = [
     ['Local (on this PC)', m => !isOnline(m) && !uncensored(m)],
     ['Local, uncensored', m => !isOnline(m) && uncensored(m)],
-    ['Online, free', m => isOnline(m) && !learns(m)],
+    ['Online, paid with your key', isPaid],
+    ['Online, free', m => isOnline(m) && !isPaid(m) && !learns(m)],
     ['Online, free, may learn from your chats', learns],
   ];
-  const nameOf = m => isOnline(m) ? m.name.replace(/ Free$/, '') : m.name;
+  const nameOf = m => isOnline(m) && !isPaid(m) ? m.name.replace(/ Free$/, '') : m.name;
   $('modelMenu').replaceChildren(...groups.flatMap(([label, test]) => {
     // Qwen 4 needs its own program, so it is only listed on a PC that has it.
     const options = chat.models.filter(m => test(m) && (m.provider !== 'strata' || isInstalled(m))).map(m => {
-      const note = !isInstalled(m) ? 'Not installed, or Ollama is closed' : !m.tools ? 'Chat only' : m.pictures ? '' : 'No pictures';
+      const note = !isInstalled(m) ? chat.ollamaOff || 'Not installed' : !m.tools ? 'Chat only' : m.pictures ? '' : 'No pictures';
       const option = el('button', { type: 'button', className: 'choice', disabled: !isInstalled(m), onclick: () => { closeMenus(true); useModel(m.id); } },
         el('span', { textContent: nameOf(m) }), note ? el('small', { textContent: note }) : null);
       if (m.id === chat.model) option.setAttribute('aria-current', 'true');
@@ -176,7 +179,7 @@ function drawOnline() {
   const model = currentModel();
   $('onlineNote').hidden = !model || !isOnline(model);
   if (!model) return;
-  $('onlineNote').textContent = 'Online model: your messages, and any files and pictures the AI reads, are sent to an outside service. '
+  $('onlineNote').textContent = (isPaid(model) ? `You pay ${model.company} for this model. Your` : 'Online model: your') + ' messages, and any files and pictures the AI reads, are sent to an outside service. '
     + (learns(model) ? 'They may be kept and used to improve the model. ' : '') + 'Do not use it for private things.';
 }
 
@@ -196,11 +199,12 @@ function listen(again) {
     }
     if (type === 'permission.asked') return ask(p);
     if (type === 'question.asked') return addRequest('question', p);
-    if (/^(permission|question)\.(replied|rejected)$/.test(type)) return removeRequest(p.requestID);
+    if (/^(permission|question)\.(replied|rejected)$/.test(type)) { answered.add(p.requestID); return removeRequest(p.requestID); }
     if (p?.sessionID !== chat.id) return;
     if (type === 'session.status') setStatus(p.status);
     else if (type === 'session.idle') setStatus({ type: 'idle' });
-    else if (type === 'session.error') showError(errorText(p.error));
+    // A request that was too long is summarized and sent again by itself.
+    else if (type === 'session.error' && !(p.error?.name === 'ContextOverflowError' && !/too large to compact/i.test(p.error.data?.message))) showError(errorText(p.error));
     else if (type === 'message.updated') { setMessage(p.info); drawWaiting(); drawUsage(); }
     else if (type === 'message.removed') { chat.messages.get(p.messageID)?.node.remove(); chat.messages.delete(p.messageID); drawUsage(); }
     else if (type === 'message.part.updated') setPart(p.part);
@@ -497,6 +501,7 @@ function describeTool(tool, input) {
   if (tool === 'artifact_make_3d') return ['Make 3D model', input.title || ''];
   if (tool === 'artifact_plan') return [input.id ? 'Change plan' : 'Make plan', input.title || input.id || ''];
   if (tool === 'artifact_step') return [`Step ${input.step || ''}`, { doing: 'started', done: `done. ${input.checked || ''}`, todo: 'open again' }[input.status] || ''];
+  if (tool === 'artifact_guide_3d') return ['Read the 3D rules', ''];
   if (tool === 'artifact_read') return ['Read artifact', input.id || ''];
   if (tool === 'invalid') return ['Not available now', input.tool || ''];
   if (tool === 'question') return ['Question', input.questions?.[0]?.question || ''];
@@ -605,7 +610,10 @@ async function autoAnswer(request, dir) {
     const res = await fetch(`/oc/permission/${request.id}/reply?directory=${encodeURIComponent(dir)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reply: 'once' }),
     });
-    return res.ok;
+    if (res.ok) return true;
+    // Another window may have answered it already. Then there is nothing left to ask.
+    const left = await fetch(`/oc/permission?directory=${encodeURIComponent(dir)}`);
+    return left.ok && !(await left.json()).some(p => p.id === request.id);
   } catch { return false; }
 }
 
@@ -637,6 +645,7 @@ $('auto').onchange = () => {
 
 /* Permissions and questions */
 
+const answered = new Set(); // requests that were settled, maybe while this page was still checking them
 async function addRequest(kind, request) {
   const id = chat.id;
   if (request.sessionID !== id) {
@@ -644,6 +653,7 @@ async function addRequest(kind, request) {
     try { if (!id || (await api(`/session/${request.sessionID}`)).parentID !== id) return; } catch { return; }
     if (id !== chat.id) return;
   }
+  if (answered.has(request.id)) return;
   chat.requests.set(request.id, { kind, request });
   drawRequests();
 }
@@ -791,10 +801,11 @@ function drawUsage() {
   $('usage').classList.toggle('high', high);
   $('freshChat').hidden = !high;
   $('usageText').textContent = !used ? 'No memory used yet'
-    : high ? `${percent}% of memory used`
-    : `${percent}% of memory used`;
+    : `${percent}% of memory used · ${inK(used)} of ${inK(limit)}`;
   $('usage').title = used ? `${high ? 'A new chat will be faster. ' : ''}Chat memory: ${number(used)} of ${number(limit)} tokens. This chat so far: ${number(total.fresh)} new tokens read, ${number(total.reused)} reused, ${number(total.written)} written` : '';
 }
+
+const inK = tokens => tokens < 1000 ? String(tokens) : `${Math.round(tokens / 1000)}k`; // 131072 -> 131k
 
 // Under each finished answer: tokens written, speed and time for that turn.
 // Marks messages that were sent while the AI was working and that it has not read yet.
@@ -822,7 +833,7 @@ function drawMeta() {
   let turn = null;
   const turns = [];
   for (const m of chat.messages.values()) {
-    if (m.info.role === 'user') turns.push(turn = { start: m.info.time.created, replies: [] });
+    if (m.info.role === 'user') turns.push(turn = { start: m.info.time.created, asked: m, replies: [] });
     else turn?.replies.push(m);
   }
   turns.forEach((t, n) => {
@@ -832,6 +843,8 @@ function drawMeta() {
     const written = t.replies.reduce((sum, m) => sum + tokensOf(m.info).written, 0);
     if (!written) return;
     const bits = [`${number(written)} tokens`];
+    const cost = t.replies.reduce((sum, m) => sum + (m.info.providerID?.startsWith('online-') ? m.info.cost || 0 : 0), 0);
+    if (cost) bits.push(`about $${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`);
     // Speed of the final reply, from its first written token.
     const parts = [...last.parts.values()].map(e => e.data);
     const start = parts.find(p => (p.type === 'text' || p.type === 'reasoning') && p.time?.start)?.time.start;
@@ -855,6 +868,12 @@ function drawMeta() {
     if (last.info.finish === 'length') {
       last.metaNode.className = 'meta cut';
       last.metaNode.append('. The reply was cut off because it reached the length limit. Ask for a smaller version, or for one part at a time.');
+    }
+    // Nothing follows the summary: the summary-loop plugin stopped the AI there.
+    const has = (message, test) => [...message?.parts.values() || []].some(e => test(e.data));
+    if (last.info.summary === true && !last.info.error && has(t.asked, p => p.type === 'compaction' && p.auto) && !has(turns[n + 1]?.asked, p => p.metadata?.compaction_continue)) {
+      last.metaNode.className = 'meta cut';
+      last.metaNode.textContent = 'Paused, so the AI does not go round in circles: its memory filled up again right after a summary. Start a new chat and ask for one smaller part, or send "continue" to try again.';
     }
     keepBottom(() => last.node.append(last.metaNode));
   });
@@ -927,7 +946,7 @@ async function send(force) {
   if ((!text && !pictures.length && !files.length) || chat.sending) return;
   const model = currentModel();
   if (!model) return showError('No AI model was found. Check that opencode is running.');
-  if (!isInstalled(model)) return showError(`${model.name} is not installed. Choose another model.`);
+  if (!isInstalled(model)) return showError(`${model.name} cannot run. ${chat.ollamaOff || 'It is not installed'}. Choose another model.`);
   if (pictures.length && !model.pictures) return showError(`${model.name} cannot read pictures. Choose another model or remove the picture.`);
   if (!isOnline(model) && cardBusy3d()) return showError('The 3D AI is using the graphics card. Wait until it is ready, or press Cancel.');
   if (force !== true && !chat.plan && hintBeforeSend(text)) return;

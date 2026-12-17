@@ -1,19 +1,22 @@
 // The AI's artifact tools, offered to opencode over MCP (JSON messages, one per line).
 // Only Node built-ins. Nothing but MCP messages may be written to stdout.
 'use strict';
+const fs = require('fs');
+const path = require('path');
 const readline = require('readline');
 const artifacts = require('./artifacts.js');
 
+const PHOTO = ' For a photo or picture, write the full path of its file, such as <img src="C:/folder/photo.jpg">. Never use base64';
 const text = description => ({ type: 'string', description });
 const TOOLS = [
   {
     name: 'create',
     description: 'Show the user a new self-contained page beside the chat: a chart, document, calculator, small game, diagram or 3D model. '
       + 'Put all CSS and JavaScript inside the HTML. It cannot load anything from the internet, use localStorage or keep data after a reload. '
-      + 'For 3D, add <script src="/lib/three.js"></script>, which defines THREE.',
+      + 'For 3D, call guide_3d first.',
     inputSchema: {
       type: 'object',
-      properties: { title: text('Short name shown to the user'), html: text('The complete HTML document') },
+      properties: { title: text('Short name shown to the user'), html: text(`The complete HTML document.${PHOTO}`) },
       required: ['title', 'html'],
     },
   },
@@ -37,7 +40,7 @@ const TOOLS = [
               id: text('Only to change an item that is already on the board'),
               title: text('Frame: the name above it, such as "Home (phone)"'),
               screen: { type: 'string', enum: ['phone', 'phone-landscape', 'tablet', 'desktop', 'square'], description: 'Frame: its size. phone is 390x844, phone-landscape 844x390, tablet 820x1180, desktop 1280x800, square 800x800' },
-              html: text('Frame: the complete HTML page that fills it'),
+              html: text(`Frame: the complete HTML page that fills it.${PHOTO}`),
               text: text('Note or text: the words. Start lines with "- " for a list'),
               color: { type: 'string', enum: ['yellow', 'peach', 'blue', 'green', 'pink', 'gray'], description: 'Note: its color' },
             },
@@ -101,7 +104,7 @@ const TOOLS = [
             type: 'object',
             properties: {
               old_text: text('Exact text to replace. It must appear only once in the page'),
-              new_text: text('The replacement text'),
+              new_text: text(`The replacement text.${PHOTO}`),
             },
             required: ['old_text', 'new_text'],
           },
@@ -114,6 +117,11 @@ const TOOLS = [
     name: 'read',
     description: 'Read the current HTML of an artifact, with any notes the user put beside it. For a board this lists its items and notes: give frame to read the HTML of one frame. Leave out the id to list all artifacts.',
     inputSchema: { type: 'object', properties: { id: text('The artifact id'), frame: text('On a board: the item id of the frame to read') } },
+  },
+  {
+    name: 'guide_3d',
+    description: 'The rules and helpers for 3D models made with code. Call it once before you write or change any 3D code.',
+    inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'make_3d',
@@ -135,7 +143,7 @@ const TOOLS = [
 function advice(a) {
   const html = artifacts.readHtml(a.id, a.version) || '';
   if (!/\bTHREE\./.test(html)) return '';
-  if (!/\bTHREE\.show\(/.test(html)) return 'PROBLEM: this page makes its own camera, lights or controls. Remove them and call THREE.show(group) instead, then update the artifact. ';
+  if (!/\bTHREE\.show\(/.test(html)) return 'PROBLEM: this page makes its own camera, lights or controls. Call artifact_guide_3d, then remove them, call THREE.show(group) instead and update the artifact. ';
   return "For this 3D model, run stage.check() in the browser tools and fix what it reports. Then run stage.view('front'), stage.view('left') and stage.view('top') with a screenshot of each. ";
 }
 
@@ -199,6 +207,7 @@ async function call(name, input) {
   for (const key of tool.inputSchema.required || []) {
     if (!['edits', 'step'].includes(key) && typeof input[key] !== 'string') throw new Error(`"${key}" is missing or is not text.`);
   }
+  if (name === 'guide_3d') return fs.readFileSync(path.join(__dirname, '..', 'config', 'opencode', 'guide-3d.md'), 'utf8');
   if (name === 'make_3d') return make3d(input);
   if (name === 'create') return shown(artifacts.create(input.title, input.html));
   if (name === 'board') {
@@ -232,8 +241,9 @@ async function call(name, input) {
   if (meta.kind === 'plan') return `${artifacts.planText(artifacts.readPlan(meta.id, meta.version))}\nArtifact id: ${meta.id}`;
   const board = artifacts.readBoard(meta.id, meta.version);
   if (meta.kind === 'board' && !input.frame) return `Board "${meta.title}", version ${meta.version}:\n${describe(board.items)}`;
-  const html = artifacts.readFrame(meta.id, meta.version, input.frame);
-  if (html === null) throw new Error(`There is no filled frame with item id "${input.frame}".`);
+  const found = artifacts.readFrame(meta.id, meta.version, input.frame);
+  if (found === null) throw new Error(`There is no filled frame with item id "${input.frame}".`);
+  const html = artifacts.shorten(found);
   const notes = meta.kind === 'board' ? [] : board.items.filter(i => i.id !== 'main');
   return notes.length ? `${html}\n\n(End of the page. The user put these beside it on the canvas. They are not part of the HTML:)\n${describe(notes)}` : html;
 }

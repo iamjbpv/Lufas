@@ -4,18 +4,21 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const online = require('./online.js');
 
 const CONFIG = process.env.LUFAS_CONFIG || path.join(__dirname, '..', 'config', 'opencode', 'opencode.json');
 const LIST = path.join(__dirname, 'chatmodels.json'); // the models on the Download tab, best first
 const OURS = 'lufas-'; // Lufas's own versions of models. They share the files of the original.
 const GB = 1e9;
 const CONTEXTS = [65536, 49152, 32768]; // tokens of chat memory, best first
+const SIZES = [32768, 65536, 98304, 131072, 262144]; // the chat memory a user can choose
 const NAME = /^[a-z0-9][\w.-]*(\/[\w.-]+){0,3}(:[\w.-]+)?$/i;
 
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const plain = name => name.replace(/:latest$/, '');
 const ourName = name => (OURS + plain(name).toLowerCase().replace(/[^a-z0-9.]+/g, '-')).slice(0, 80);
 const readConfig = () => JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+const inMenu = provider => { try { return Object.keys(readConfig().provider?.[provider]?.models || {}); } catch { return []; } };
 const readList = () => JSON.parse(fs.readFileSync(LIST, 'utf8'));
 
 // Turns what people paste (a page address or a command) into a name Ollama understands.
@@ -54,7 +57,10 @@ function chooseContext(info, size, pc) {
   return fits || (experts && rate(size, true, pc) === 'good' && CONTEXTS.find(n => n <= most)) || Math.min(CONTEXTS[CONTEXTS.length - 1], most);
 }
 
-// deps: ollama and opencode (addresses), readGpu, readFolders, anyBusy, prepare(provider), cardTaken, builtIn
+// Room for one answer, thinking included: a quarter of the chat memory, and not more than opencode allows.
+const answerSize = context => Math.min(32000, Math.floor(context / 4));
+
+// deps: ollama and opencode (addresses), port (of this page), readGpu, readFolders, anyBusy, prepare(provider), unloadStrata, cardTaken, builtIn
 function create(deps) {
   const { ollama, opencode } = deps;
   let job = null; // the model being added now, or the last result
@@ -141,10 +147,16 @@ function create(deps) {
       found.push({
         id: name, name: id ? inMenu[id].name.replace(/ \(chat only\)$/, '') : niceName(name), size: Math.round(model.size / GB * 10) / 10,
         tools: skills.tools && !(id && inMenu[id].tool_call === false), pictures: skills.pictures, rating: rate(model.size / GB, skills.experts, pc),
-        menuId: id, mine: id.startsWith(OURS), hasOriginal: !ours,
+        menuId: id, mine: id.startsWith(OURS), hasOriginal: !ours, most: Number(Object.entries(skills.info || {}).find(([k]) => k.endsWith('.context_length'))?.[1]) || 0,
       });
     }
     return found.sort((a, b) => Boolean(b.menuId) - Boolean(a.menuId) || a.name.localeCompare(b.name));
+  }
+
+  // The short reason for the AI menu.
+  function whyOff() {
+    const drive = missingDrive();
+    return drive ? `Its drive ${drive} is not connected` : fs.existsSync(program()) ? 'Ollama is closed' : 'Ollama is not installed';
   }
 
   async function readState() {
@@ -158,14 +170,19 @@ function create(deps) {
     }
     const have = new Set(local.map(m => m.id));
     const more = readList().filter(m => !have.has(m.id)).map(m => ({ ...m, rating: rate(m.size, m.experts, pc) }));
+    const { provider = {} } = readConfig();
+    const all = [...deps.builtIn(), ...local].map(m => {
+      const context = (provider[m.builtIn ? 'strata' : 'ollama']?.models?.[m.menuId] || {}).limit?.context;
+      return context ? { ...m, context, sizes: [...new Set([...SIZES.filter(n => n <= (m.most || SIZES.at(-1))), context])].sort((a, b) => a - b) } : m;
+    });
     const suggested = more.find(m => m.rating === 'good') || [...more].reverse().find(m => m.rating === 'slow');
-    return { pc, local: [...deps.builtIn(), ...local], suggested: suggested || null, more: more.filter(m => m !== suggested), off, canStart };
+    return { pc, local: all, suggested: suggested || null, more: more.filter(m => m !== suggested), off, canStart };
   }
 
   // Several pages may ask at once, so they share one answer.
   async function state() {
     reading ||= readState().finally(() => { reading = null; });
-    return { ...await reading, job };
+    return { ...await reading, job, companies: online.companies().map(c => ({ ...c, added: inMenu(online.PREFIX + c.id) })) };
   }
 
   /* Looking up a model that is not on this PC */
@@ -383,24 +400,77 @@ function create(deps) {
     job = null;
   }
 
-  // Takes a model that was added here out of the menu. With files, the model itself is deleted too.
-  async function remove(id, files) {
-    if (running()) throw new Error('Another model is being added. Wait until it is ready, or cancel it.');
+  const checkIdle = async () => { if (await deps.anyBusy()) throw new Error('A chat is working. Try again when it is finished.'); };
+
+  // Takes something out of opencode's settings. It can only add by itself.
+  async function takeOut(edit) {
     const config = readConfig();
-    if (!String(id).startsWith(OURS) || !Object.hasOwn(config.provider?.ollama?.models || {}, id)) throw new Error('Only models you added can be removed.');
-    if (await deps.anyBusy()) throw new Error('A chat is working. Try again when it is finished.');
-    const models = (await (await ask('/api/tags', null, { method: 'GET' })).json()).models.map(m => plain(m.name));
     const { share } = config;
-    delete config.provider.ollama.models[id];
+    edit(config);
     delete config.share; // given back through opencode, so that it notices the change
     fs.writeFileSync(CONFIG, JSON.stringify(config, null, 2));
     try { await tellOpencode({ share: share || 'disabled' }); } catch (error) {
       fs.writeFileSync(CONFIG, JSON.stringify({ ...config, share: share || 'disabled' }, null, 2));
       throw error;
     }
+  }
+
+  // Changes how much a model remembers. Ollama keeps its own number, and Strata reads opencode.json when it starts.
+  async function resize(id, size) {
+    if (running()) throw new Error('Another model is being added. Wait until it is ready, or cancel it.');
+    const model = (await readState()).local.find(m => m.menuId && m.menuId === id);
+    if (!model?.sizes?.includes(size)) throw new Error('Choose a size from the list.');
+    if (model.context === size) return;
+    await checkIdle();
+    const provider = model.builtIn ? 'strata' : 'ollama';
+    if (!model.builtIn) {
+      for await (const line of lines(await ask('/api/create', { model: id, from: id, parameters: { num_ctx: size } }, { timeout: 120000 }))) if (line.error) throw new Error(line.error);
+    }
+    const output = answerSize(size);
+    await tellOpencode({ provider: { [provider]: { models: { [id]: {
+      limit: { context: size, output }, ...(model.builtIn ? { options: { reasoning_budget_tokens: Math.min(12000, Math.floor(output * 0.4)) } } : {}),
+    } } } } });
+    if (model.builtIn) await deps.unloadStrata(); // it starts again with the new size at the next message
+  }
+
+  // Takes a model that was added here out of the menu. With files, the model itself is deleted too.
+  async function remove(id, files) {
+    if (running()) throw new Error('Another model is being added. Wait until it is ready, or cancel it.');
+    if (!String(id).startsWith(OURS) || !inMenu('ollama').includes(id)) throw new Error('Only models you added can be removed.');
+    await checkIdle();
+    const models = (await (await ask('/api/tags', null, { method: 'GET' })).json()).models.map(m => plain(m.name));
+    await takeOut(config => { delete config.provider.ollama.models[id]; });
     for (const name of [id, ...(files ? models.filter(m => !m.startsWith(OURS) && ourName(m) === id) : [])]) {
       if (models.includes(name)) await ask('/api/delete', { model: name }, { method: 'DELETE' });
     }
+  }
+
+  /* Online models */
+
+  async function addOnline(company, model) {
+    if (!online.hasKey(company)) throw new Error('Enter your key first.');
+    const provider = online.settings(company, String(model), deps.port);
+    await checkIdle();
+    await tellOpencode({ enabled_providers: [...new Set([...(readConfig().enabled_providers || []), ...Object.keys(provider)])], provider });
+  }
+
+  // Takes one online model out of the menu, or all models of a company.
+  async function removeOnline(company, model) {
+    online.companyOf(company);
+    const provider = online.PREFIX + company;
+    if (!inMenu(provider).length) return;
+    await checkIdle();
+    await takeOut(config => {
+      if (model) delete config.provider[provider].models[model];
+      if (model && Object.keys(config.provider[provider].models).length) return;
+      delete config.provider[provider];
+      config.enabled_providers = config.enabled_providers.filter(p => p !== provider);
+    });
+  }
+
+  async function forget(company) {
+    await removeOnline(company);
+    online.forgetKey(company);
   }
 
   async function startOllama() {
@@ -420,10 +490,16 @@ function create(deps) {
     dismiss: body => dismiss(body.files === true),
     remove: body => remove(body.id, body.files === true),
     ollama: startOllama,
+    key: async body => { await online.saveKey(body.company, body.key); return { models: await online.listModels(body.company) }; },
+    list: async body => ({ models: await online.listModels(body.company) }),
+    pick: body => addOnline(body.company, body.model),
+    drop: body => removeOnline(body.company, String(body.model)),
+    forget: body => forget(body.company),
+    resize: body => resize(String(body.id), Number(body.size)),
   };
   const act = async (name, body) => ({ ...await actions[name](body || {}), ...await state() });
 
-  return { state, act, testing, progress: () => job };
+  return { state, act, testing, whyOff, progress: () => job };
 }
 
-module.exports = { create, cleanName, rate, chooseContext, ourName, ACTIONS: ['check', 'start', 'cancel', 'keep', 'again', 'dismiss', 'remove', 'ollama'] };
+module.exports = { create, inMenu, cleanName, rate, chooseContext, ourName, ACTIONS: ['check', 'start', 'cancel', 'keep', 'again', 'dismiss', 'remove', 'ollama', 'key', 'list', 'pick', 'drop', 'forget', 'resize'] };

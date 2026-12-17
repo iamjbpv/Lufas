@@ -58,8 +58,68 @@ function replaceFile(id, name, content) {
   fs.renameSync(temp, file(id, name));
 }
 
+/* Pictures */
+
+// A page only holds the short name of a picture, such as picture:0123456789ab.jpg. The file is kept here,
+// and goes into the page when it is shown. So the AI never reads or writes the picture's code.
+const PICTURES = path.join(ROOT, '_pictures');
+const PICTURE = /picture:([0-9a-f]{12}\.(?:jpg|png|webp|gif))/g;
+const MAX_PICTURE = 4 * 1024 * 1024;
+const MAX_PICTURES = 16 * 1024 * 1024; // in one page
+
+function pictureType(bytes) {
+  if (bytes.length < 12) return '';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'jpg';
+  if (bytes.readUInt32BE(0) === 0x89504e47) return 'png';
+  if (bytes.toString('latin1', 0, 4) === 'GIF8') return 'gif';
+  return bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : '';
+}
+
+function keepPicture(bytes, type) {
+  const name = `${crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12)}.${type}`;
+  fs.mkdirSync(PICTURES, { recursive: true });
+  if (!fs.existsSync(path.join(PICTURES, name))) fs.writeFileSync(path.join(PICTURES, name), bytes);
+  return `picture:${name}`;
+}
+
+// Picture code that is already in a page becomes a short name.
+const shorten = html => html.replace(/data:image\/[\w.+-]+;base64,([A-Za-z0-9+/]{1000,}={0,2})/g, (all, code) => {
+  const bytes = Buffer.from(code, 'base64'), type = pictureType(bytes);
+  return type ? keepPicture(bytes, type) : all;
+});
+
+// The full path of a picture file becomes a short name. Only real pictures are taken.
+const PATH = String.raw`(?:file:\/{2,3})?([a-z]:[\\/][^"'<>|*?\r\n]+?\.(?:jpe?g|png|webp|gif))`;
+const PICTURE_PATH = new RegExp(String.raw`(\bsrc\s*=\s*|\burl\(\s*)?(["'])${PATH}\2|(\burl\(\s*)${PATH}(?=\s*\))`, 'gi');
+const takeFiles = html => html.replace(PICTURE_PATH, (all, before, quote = '', quoted, url, bare) => {
+  const used = before || url, where = quoted || bare;
+  const fail = reason => { throw new Error(`The picture ${where} ${reason} Nothing was changed.`); };
+  let name = where.replace(/\\\\/g, '\\');
+  if (!fs.existsSync(name)) { try { name = decodeURIComponent(name); } catch {} }
+  if (!fs.existsSync(name)) return used ? fail('was not found. Check the path.') : all;
+  if (fs.statSync(name).size > MAX_PICTURE) fail('is larger than 4 MB. Save a copy that is at most 1600 pixels wide and use that.');
+  const bytes = fs.readFileSync(name), type = pictureType(bytes);
+  if (!type) fail('is not a real picture file. The download may have saved an error page.');
+  return `${used || ''}${quote}${keepPicture(bytes, type)}${quote}`;
+});
+
+function checkPictures(html) {
+  let total = 0;
+  for (const [, name] of html.matchAll(PICTURE)) {
+    const at = path.join(PICTURES, name);
+    if (!fs.existsSync(at)) throw new Error(`There is no picture called picture:${name}. Use the full path of the picture file. Nothing was changed.`);
+    total += fs.statSync(at).size;
+  }
+  if (total > MAX_PICTURES) throw new Error('The pictures in this page are larger than 16 MB together. Save smaller copies, at most 1600 pixels wide, and use those. Nothing was changed.');
+}
+
+const withPictures = html => html.replace(PICTURE, (all, name) => {
+  try { return `data:image/${name.endsWith('jpg') ? 'jpeg' : name.split('.')[1]};base64,${fs.readFileSync(path.join(PICTURES, name)).toString('base64')}`; } catch { return all; }
+});
+
 function checkHtml(html) {
-  html = useLocalThree(html);
+  html = useLocalThree(takeFiles(shorten(html)));
+  checkPictures(html);
   if (!html.trim()) throw new Error('The page is empty.');
   if (Buffer.byteLength(html) > MAX_SIZE) throw new Error('The page is larger than 2 MB. Make it smaller.');
   return html;
@@ -83,10 +143,10 @@ function update(id, edits, frame) {
   const items = meta.kind === 'board' ? readItems(meta, meta.version) : null;
   const target = items && items.find(i => i.id === frame && i.type === 'frame');
   if (items && !target) throw new Error(`Say which frame to change. Frames on this board: ${items.filter(i => i.type === 'frame').map(i => `${i.id} (${i.title})`).join(', ') || 'none'}.`);
-  let html = (items ? target.html || '' : readHtml(id, meta.version)).replace(/\r\n/g, '\n');
+  let html = shorten((items ? target.html || '' : readHtml(id, meta.version)).replace(/\r\n/g, '\n'));
   edits.forEach(({ old_text: oldText, new_text: newText }, n) => {
     const fail = reason => { throw new Error(`Edit ${n + 1} of ${edits.length}: ${reason} Nothing was changed.`); };
-    const find = oldText.replace(/\r\n/g, '\n');
+    const find = shorten(oldText.replace(/\r\n/g, '\n'));
     if (!find) fail('old_text is empty. Copy the exact text to replace.');
     const count = html.split(find).length - 1;
     if (count === 0) fail('old_text was not found. Read the artifact and copy the text exactly.');
@@ -337,9 +397,9 @@ function saveModel({ id, title, glb, picture }) {
   return fresh;
 }
 
-// Puts the 3D file into the page that shows it, because pages cannot load files.
+// Puts the 3D file and the pictures into the page that shows them, because pages cannot load files.
 function withModel(id, html) {
-  return html.replace(/data-file="(v\d{1,6}\.glb)"><\/script>/, (tag, name) => {
+  return withPictures(html).replace(/data-file="(v\d{1,6}\.glb)"><\/script>/, (tag, name) => {
     try { return tag.replace('</script>', () => `${fs.readFileSync(file(id, name)).toString('base64')}</script>`); } catch { return tag; }
   });
 }
@@ -350,4 +410,4 @@ function modelFile(id, version) {
   return name && fs.existsSync(file(id, name)) ? file(id, name) : null;
 }
 
-module.exports = { THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };
+module.exports = { shorten, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };

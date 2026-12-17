@@ -284,9 +284,10 @@ const appView = (() => {
     if (stream) return;
     streamOf = here;
     const opened = stream = new EventSource(`/api/browser/stream?chat=${encodeURIComponent(here)}`);
-    opened.addEventListener('state', e => { const state = JSON.parse(e.data); draw(state); notice(state); goBack(); });
+    opened.addEventListener('state', e => { const state = JSON.parse(e.data); draw(state); notice(state); goBack(); tellSize(); });
     // Pictures of another chat's page are never shown.
     opened.addEventListener('frame', e => { if (!isElsewhere(currentTab(shown))) picture.src = `data:image/jpeg;base64,${e.data}`; });
+    opened.onopen = () => { sentSize = ''; tellSize(); };
     opened.onerror = () => {
       if (opened !== stream) return;
       shown = null;
@@ -295,6 +296,18 @@ const appView = (() => {
       if (opened.readyState === EventSource.CLOSED) { stream = null; setTimeout(watch, 5000); }
     };
   }
+  // The page gets the size of this tab, once the user stops resizing.
+  let sizeTimer = 0, sentSize = '';
+  function tellSize() {
+    clearTimeout(sizeTimer);
+    sizeTimer = setTimeout(() => {
+      const w = screen.clientWidth, h = screen.clientHeight;
+      if (!stream || !w || !h || sentSize === `${w}x${h}`) return;
+      sentSize = `${w}x${h}`;
+      send({ kind: 'size', w, h });
+    }, 150);
+  }
+  new ResizeObserver(tellSize).observe(screen);
   let streamOf = '';
   // The browser shows one page at a time. After a chat was opened, ask for that chat's own page again.
   function goBack() {

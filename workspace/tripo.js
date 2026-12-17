@@ -129,4 +129,4 @@ async function make({ dir, version, picture, signal, onStep }) {
   }
 }
 
-module.exports = { hasKey, saveKey, forgetKey, make };
+module.exports = { windowsCrypt, hasKey, saveKey, forgetKey, make };

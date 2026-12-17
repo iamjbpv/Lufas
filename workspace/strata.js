@@ -12,8 +12,11 @@ const PORT = Number(process.env.TINKERDECK_STRATA_PORT) || 5290;
 const MODEL = 'qwen4-35b-a3b-gsq-rco-iq3_xxs-abliterated'; // the same name as in opencode.json
 const LOG = path.join(HOME, 'start.log');
 const IDLE_MINUTES = 10;
-const START = ['launch', '--family', 'qwen4-35b-a3b', '--model', 'gsq-rco-iq3_xxs-abliterated',
-  '--data-dir', DATA, '--context', '64k', '--parallel', '1', '--vision', 'on', '--mtp', 'on',
+const CONFIG = process.env.LUFAS_CONFIG || path.join(__dirname, '..', 'config', 'opencode', 'opencode.json');
+// The chat memory is set in one place, opencode.json. Add a model, On this PC changes it.
+const context = () => { try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')).provider.strata.models[MODEL].limit.context; } catch { return 65536; } };
+const launchWith = () => ['launch', '--family', 'qwen4-35b-a3b', '--model', 'gsq-rco-iq3_xxs-abliterated',
+  '--data-dir', DATA, '--context', String(context()), '--parallel', '1', '--vision', 'on', '--mtp', 'on',
   '--access', 'local', '--port', String(PORT), '--no-tui', '--yes'];
 // Strata keeps everything else in its own folder. To remove it, delete HOME and DATA.
 const ENV = { ...process.env, STRATA_DATA_DIR: HOME, STRATA_COMPONENTS_DIR: `${HOME}\\components`, STRATA_HOME: `${HOME}\\home`, LOCALAPPDATA: `${HOME}\\local`, STRATA_UPDATE_CHECK: '0' };
@@ -53,7 +56,7 @@ function create({ ollama, busyWith }) {
     }
     if (loaded.length) await wait(3000);
     let over = false;
-    run(START, LOG).ended.then(() => { over = true; });
+    run(launchWith(), LOG).ended.then(() => { over = true; });
     // The very first start checks every file and can take a few minutes.
     for (let i = 0; i < 300; i++) {
       if (await running()) return;

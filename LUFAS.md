@@ -206,7 +206,7 @@ Checked on 17 December 2026. This is a quick search, not legal advice.
 5. **True states.** The end-of-work record and the six states above.
 6. **Release.** README, screenshots, installer names and a security check.
 
-Everything people see now says Lufas. The old name is still in the main folder (`C:\Projects\tinkerdeck`) and in some internal settings. Rename the folder last, while the app is closed. If a `TinkerDeck` folder for new projects already exists, the app keeps using it.
+Everything people see now says Lufas. The main folder is now `C:\Projects\Lufas`. The old name is still in some internal settings. If a `TinkerDeck` folder for new projects already exists, the app keeps using it.
 
 ## 10. Still to decide
 

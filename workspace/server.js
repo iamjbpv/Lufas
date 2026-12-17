@@ -12,6 +12,7 @@ const models3d = require('./models3d.js');
 const strata = require('./strata.js');
 const userApps = require('./apps.js');
 const chatModels = require('./chatmodels.js');
+const online = require('./online.js');
 
 const PORT = Number(process.env.PORT) || 5161;
 const ARTIFACT_PORT = Number(process.env.ARTIFACT_PORT) || 5162; // a separate address, so artifacts stay apart from this page
@@ -424,7 +425,8 @@ async function anyBusy() {
   return false;
 }
 const addModel = chatModels.create({
-  ollama: OLLAMA, opencode: OPENCODE, readGpu: models3d.readGpu, anyBusy, prepare: qwen4.prepare, cardTaken: models3d.cardTaken,
+  port: PORT,
+  ollama: OLLAMA, opencode: OPENCODE, readGpu: models3d.readGpu, anyBusy, prepare: qwen4.prepare, unloadStrata: qwen4.unload, cardTaken: models3d.cardTaken,
   builtIn: () => strata.models().map(id => ({ id, name: 'Qwen 4 Uncensored', tools: true, pictures: true, rating: 'good', menuId: id, mine: false, builtIn: true })),
 });
 
@@ -581,6 +583,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
     const route = url.pathname;
     if (route.startsWith('/oc/')) return proxy(req, res, url);
+    if (route.startsWith('/online/')) return await online.pass(req, res, url, chatModels.inMenu);
     if (req.method === 'GET' && Object.hasOwn(FILES, route)) {
       const [file, type] = FILES[route];
       res.writeHead(200, {
@@ -595,7 +598,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && route === '/api/apps') return sendJson(res, 200, await listApps());
     if (req.method === 'GET' && route === '/api/running') return sendJson(res, 200, await runningApps(url.searchParams.get('names') || ''));
     if (['GET', 'POST'].includes(req.method) && route === '/api/app') return await appRequest(req, res, url);
-    if (req.method === 'GET' && route === '/api/models') return sendJson(res, 200, [...await listModels(), ...strata.models()]);
+    if (req.method === 'GET' && route === '/api/models') {
+      // Without Ollama, the other models still work. The menu then says why its models cannot run.
+      let names = [], off = '';
+      try { names = await listModels(); } catch { off = addModel.whyOff(); }
+      return sendJson(res, 200, { names: [...names, ...strata.models()], off });
+    }
     if (req.method === 'GET' && route === '/api/add-model') return sendJson(res, 200, await addModel.state());
     const change = /^\/api\/add-model\/([a-z]+)$/.exec(route);
     if (req.method === 'POST' && change && chatModels.ACTIONS.includes(change[1])) return await changeModels(req, res, change[1]);
