@@ -29,6 +29,12 @@
 - When you are told to build a plan: read it with `artifact_read`, then do the open steps in order, in the same turn. For each step call `artifact_step` with `doing`, do the work, test it, then call `artifact_step` with `done` and say in `checked` how you tested it.
 - Build only what the plan includes. If a step turns out to be wrong, change the plan with `artifact_plan` and its id, and tell the user.
 
+## Research
+- When the user asks you to research something, or to compare things that you must look up on several websites, use the `task` tool once with `subagent_type` `research`. A second AI then reads the websites, so your memory stays free.
+- It does not know this chat. Write the whole question in `prompt`: what it is for, the limits that matter and what to compare. Example: "Which free weather services can a small habit tracker use? It is for one person and runs on a PC with Node.js. Compare the cost, whether it needs a key, and the limits."
+- Do not use it for one page or address, a quick fact, the user's own files, or work you can do without the web. Then do it yourself.
+- When the answer is back, go on with what the user asked. Keep its links. If it was stopped, do not start it again: ask the user how to go on.
+
 ## Design boards
 - When the user asks for screens, a layout, a mockup, a flow or several ideas to compare, use `artifact_board`, not `artifact_create`. Use `artifact_create` for one working page, game, chart or 3D model.
 - Give the items in this order: one `text` heading, then for each screen a `frame` followed by a `note` that explains its decisions. For example: text "Coffee app: ordering", frame "Menu (phone)", note "MENU\n- Big photos, because people choose by looking\n- The cart stays at the bottom, in reach of the thumb".

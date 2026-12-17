@@ -1,0 +1,240 @@
+// The helpers on the page: the / menu, starting one, its row in the list, its answer and the Test it button.
+// helpers.js on the server does the work. The kinds are tester and research.
+'use strict';
+
+const COMMANDS = [
+  { name: '/research', kind: 'research', does: 'A second AI looks it up on the web and brings back a short answer.' },
+  { name: '/test', kind: 'tester', does: 'A second AI tries what was built. Add a question to test one thing.' },
+];
+const WORDS = {
+  tester: { name: 'Tester', open: 'Open the tester’s chat', stop: 'Stop the tester', working: 'Tester (working). The report comes here when it is done.', stopped: 'You stopped the tester, so there is no report.' },
+  research: { name: 'Research', open: 'Open the research chat', stop: 'Stop the research', working: 'Research (working). The answer comes here when it is done.', stopped: 'You stopped the research, so there is no answer.' },
+};
+const mini = (text, onclick, primary) => el('button', { type: 'button', textContent: text, className: primary ? 'primary' : '', onclick });
+const helperPart = (m, note) => [...m.parts.values()].map(e => e.data).find(p => p.metadata?.helper && p.metadata.note === note);
+
+/* The / menu */
+
+// { kind, ask } when the message is a command.
+function commandIn(text) {
+  const found = /^(\/\w+)(?:\s+([\s\S]*))?$/.exec(text), command = found && COMMANDS.find(c => c.name === found[1].toLowerCase());
+  return command ? { kind: command.kind, ask: (found[2] || '').trim() } : null;
+}
+let commandAt = 0; // the chosen line of the menu
+const commandsFor = text => /^\/\w*$/.test(text) ? COMMANDS.filter(c => c.name.startsWith(text.toLowerCase())) : [];
+function drawCommands() {
+  const found = document.activeElement === $('prompt') && !chat.helper ? commandsFor($('prompt').value) : [];
+  commandAt = Math.min(commandAt, Math.max(0, found.length - 1));
+  $('commands').hidden = !found.length;
+  $('commands').replaceChildren(...found.map((c, n) => el('button', { type: 'button', className: `choice${n === commandAt ? ' chosen' : ''}`, onclick: () => pickCommand(c) },
+    el('span', { textContent: c.name }), el('small', { textContent: c.does }))));
+}
+function pickCommand({ name }) {
+  $('prompt').value = `${name} `;
+  $('prompt').focus();
+  $('commands').hidden = true;
+}
+$('prompt').addEventListener('input', () => { commandAt = 0; drawCommands(); });
+$('prompt').addEventListener('focus', drawCommands);
+$('prompt').addEventListener('blur', () => { $('commands').hidden = true; });
+$('commands').onpointerdown = event => event.preventDefault(); // the message box keeps the focus, so the click arrives
+$('prompt').addEventListener('keydown', event => {
+  if ($('commands').hidden || event.shiftKey || event.isComposing) return;
+  const found = commandsFor($('prompt').value), { key } = event;
+  if (key === 'Escape') $('commands').hidden = true;
+  else if (key === 'ArrowDown' || key === 'ArrowUp') { commandAt = (commandAt + (key === 'ArrowDown' ? 1 : found.length - 1)) % found.length; drawCommands(); }
+  else if (key === 'Enter' && $('prompt').value.toLowerCase() === found[0]?.name) { $('commands').hidden = true; return; } // it is complete, so it is sent
+  else if ((key === 'Tab' || key === 'Enter') && found.length) pickCommand(found[commandAt]);
+  else return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+
+/* Starting one */
+
+async function startHelper(kind, ask = '') {
+  const model = currentModel(), { dir } = chat;
+  let { id } = chat;
+  const typed = $('prompt').value, command = COMMANDS.find(c => c.kind === kind).name;
+  if (chat.sending) return;
+  if (chat.helper) return showError('This is the chat of a helper. Write here what it should do, without a command.');
+  if (kind === 'research' && !ask) return showError('Write what to look up behind /research.');
+  if (kind === 'tester' && !id) return showError('There is nothing to test in this chat yet. Make an app or a page first.');
+  if (chat.busy) return showError(`The AI is still working. Wait until it is done, or press Stop. Then type ${command} again.`);
+  if (chat.pictures.length || chat.files.length) return showError(`Files cannot be sent with ${command}. Remove them first.`);
+  if (!model) return showError('No AI model was found. Check that opencode is running.');
+  if (!isInstalled(model)) return showError(`${model.name} cannot run. ${chat.ollamaOff || 'It is not installed'}. Choose another model.`);
+  if (!model.tools) return showError(`${model.name} can only chat, so it cannot do this. Choose another model.`);
+  if (!isOnline(model) && cardBusy3d()) return showError('The 3D AI is using the graphics card. Wait until it is ready, or press Cancel.');
+  const draft = { since: Date.now(), node: el('div', { className: 'user' }, el('div', { textContent: `${command} ${ask}`.trim() })) };
+  const byHand = commandIn(typed.trim());
+  chat.sending = chat.draft = draft;
+  chat.startedAt = Date.now();
+  showError('');
+  if (byHand) { $('prompt').value = ''; fitPrompt(); }
+  $('messages').querySelector('.welcome')?.remove();
+  $('messages').append(draft.node);
+  toBottom();
+  drawHelpers();
+  drawStatus();
+  try {
+    await loadModel(model, draft);
+    const made = await postJson('/api/helper', { kind, dir, chat: id, ask, model: { providerID: model.provider, modelID: model.id } });
+    if (!id && chat.draft === draft) { // it is a new chat
+      id = chat.id = made.chat;
+      rememberSession(dir, id);
+      chatStarted3d();
+      chat.draft = null;
+      await loadChat();
+    }
+    await refreshSessions();
+  } catch (error) {
+    draft.node.remove();
+    if (chat.draft === draft) chat.draft = null;
+    if (chat.id === id) {
+      if (byHand && !$('prompt').value) { $('prompt').value = typed; fitPrompt(); }
+      drawAll();
+      showError(`The ${kind === 'tester' ? 'tester' : 'research'} did not start. ${error.message}`);
+    }
+  } finally {
+    if (chat.sending === draft) { chat.sending = false; chat.loading = ''; }
+    drawHelpers();
+    drawStatus();
+  }
+}
+
+/* In the list: under its own chat, while it works or while one of the two is open */
+
+function helperRow(dir, session) {
+  const { id, name, busy, updated } = session.helper;
+  const b = el('button', { className: 'session', title: `${name} for ${session.name}`, onclick: () => openSession(dir, id) },
+    el('span', { textContent: name }), el('small', { className: busy ? 'busy' : '', textContent: busy ? 'Working' : timeAgo(updated).replace(/^just /, '').replace(/ ago$/, '') }));
+  b.dataset.id = id;
+  const row = el('div', { className: 'sessionRow child' }, b);
+  Object.assign(row.dataset, { of: session.id, busy });
+  return row;
+}
+function markHelpers() {
+  for (const row of document.querySelectorAll('.sessionRow.child')) row.hidden = row.dataset.busy !== 'true' && ![row.dataset.of, row.firstChild.dataset.id].includes(chat.id);
+}
+
+/* In the chat */
+
+const openButton = (kind, id) => mini(WORDS[kind].open, () => openSession(chat.dir, id));
+function stopButton(kind, id) {
+  const stop = mini(WORDS[kind].stop, async () => {
+    stop.disabled = true;
+    try { await api(`/session/${id}/abort`, {}); } catch (error) { stop.disabled = false; showError(error.message); }
+  });
+  return stop;
+}
+
+const RESULT = /^\s*(?:[-*•]\s*)?\**(WORKS|BROKEN|NOT CHECKED)\**\s*:\s*\**\s*(.+)$/i;
+const SHOWN = { WORKS: ['good', '✓ Works'], BROKEN: ['bad', '✕ Broken'], 'NOT CHECKED': ['open', '○ Not checked'] };
+function readReport(text) {
+  const results = [], rest = [];
+  for (const line of text.split('\n')) {
+    const found = RESULT.exec(line);
+    if (found) results.push({ kind: found[1].toUpperCase(), text: found[2].trim() }); else rest.push(line);
+  }
+  return { results, rest: rest.join('\n').trim() };
+}
+const checkList = results => el('ul', { className: 'checks' }, ...results.map(r => el('li', {}, el('b', { className: SHOWN[r.kind][0], textContent: SHOWN[r.kind][1] }), el('span', { textContent: r.text }))));
+// The same report in the tester's own chat, or null for other text.
+function ownReport(text) {
+  const { results, rest } = readReport(text);
+  return results.length ? el('div', { className: 'md' }, checkList(results), rest ? markdown(rest) : '') : null;
+}
+
+// The answer of a helper, in the user's chat.
+const answerNode = (kind, title, body, ...buttons) => el('div', { className: 'report' },
+  el('details', { className: 'step', open: true }, el('summary', {}, el('b', { textContent: WORDS[kind].name }), ` ${title}`), el('div', { className: 'body' }, ...body)),
+  el('div', { className: 'acts' }, ...buttons));
+const sitesText = n => n ? `read ${n} ${n === 1 ? 'website' : 'websites'}` : 'opened no website, so check this yourself';
+function reportNode({ text, metadata: { helper, id, sites } }) {
+  const answer = text.slice(text.indexOf('\n')).trim(), open = openButton(helper, id);
+  if (helper === 'research') return answerNode(helper, sitesText(sites), [markdown(answer)], open, mini('Ask AI to use it', () => sendText('Use what the research found.'), true));
+  const { results, rest } = readReport(answer);
+  const broken = results.filter(r => r.kind === 'BROKEN').length;
+  const title = broken ? `${broken} ${broken === 1 ? 'problem' : 'problems'} found` : results.some(r => r.kind === 'WORKS') ? 'No problems found' : 'Report';
+  return answerNode(helper, title, [results.length ? checkList(results) : '', rest ? markdown(rest) : ''], open,
+    broken ? mini('Ask AI to fix it', () => sendText('Fix what the tester found. Then check it yourself.'), true) : '');
+}
+
+// Research that the AI started itself, with the "task" tool. The AI waits for it and uses the answer.
+function taskNode({ state }) {
+  const id = state.metadata?.sessionId, working = state.status === 'pending' || state.status === 'running';
+  const failed = state.status === 'error' || /state="error"/.test(String(state.output).slice(0, 200));
+  const answer = /<task_result>\s*([\s\S]*?)\s*<\/task_result>/.exec(state.output || '')?.[1] || state.error || state.output || '';
+  const node = el('details', { className: `step${failed ? ' failed' : ''}` }, el('summary', {}, el('b', { textContent: `Research${working ? ' (working)' : failed ? ' (stopped)' : ''}` }), ` ${state.input?.description || ''}`),
+    el('div', { className: 'body' }, answer ? markdown(answer) : el('p', { className: 'meta', textContent: working ? 'The AI goes on when the answer is there.' : 'There is no answer.' })));
+  return el('div', { className: 'task' }, node, el('div', { className: 'acts' }, id ? openButton('research', id) : '', id && working ? stopButton('research', id) : ''));
+}
+
+// The first lines of a helper's own chat: who started it, and what it was given.
+function headNode(kind, { copy, used } = {}, given = '') {
+  const back = mini('Back to your chat', () => openSession(chat.dir, chat.helper.of));
+  const limit = 'It cannot change your files.';
+  const words = kind === 'research'
+    ? (given ? `A second AI looks this up for you. It knows only your question and your last messages. ${limit}` : `Your AI started this research and wrote the question below. ${limit}`)
+    : copy ? `A second AI tests your app here. It has a copy of your chat. ${limit}` : `A second AI tests your app here. Your chat is ${used}% full, so it got a short version. ${limit}`;
+  const show = copy && mini('Show the copied chat', () => {
+    show.textContent = $('messages').classList.toggle('showCopied') ? 'Hide the copied chat' : 'Show the copied chat';
+    follow = false;
+  });
+  return el('div', { className: 'report' }, el('p', { className: 'meta note', textContent: words }),
+    given && !copy ? el('details', { className: 'step' }, el('summary', {}, el('b', { textContent: 'What it got' })), el('div', { className: 'body' }, el('pre', { textContent: given }))) : '',
+    el('div', { className: 'acts' }, back, show || ''));
+}
+const helperNode = part => part.metadata.note === 'report' ? reportNode(part) : part.metadata.note === 'brief' ? headNode(part.metadata.helper, part.metadata, part.text) : null;
+
+// True when the last answer made something new, or changed several files. Then testing it is useful.
+const CODE = /\.(?:html?|css|jsx?|mjs|cjs|tsx?|vue|svelte|py|ps1|cs|java|go|rs|php)$/i;
+function madeSomething(messages) {
+  const changed = new Set();
+  let fresh = false;
+  for (const { tool, state } of messages.flatMap(m => [...m.parts.values()].map(e => e.data)).filter(p => p.type === 'tool' && p.state.status === 'completed')) {
+    const file = String(state.input?.filePath || '');
+    if (tool === 'artifact_create' || (tool === 'write' && /(?:^|[\\/])(?:index\.html|server\.js)$/i.test(file))) fresh = true;
+    if (['write', 'edit'].includes(tool) && CODE.test(file)) changed.add(file.toLowerCase());
+  }
+  return fresh || changed.size >= 3;
+}
+
+const helperNow = () => sessionData.flatMap(f => f.sessions).find(s => s.id === chat.id)?.helper;
+function drawHelpers() {
+  const all = [...chat.messages.values()], now = helperNow();
+  keepBottom(() => {
+    // What was copied stays folded away in the tester's chat. Research that the AI started has no first lines yet.
+    const at = chat.helper ? all.findIndex(m => helperPart(m, 'brief')) : -1;
+    all.forEach((m, n) => m.node.classList.toggle('copied', n < at));
+    if (chat.helper && at < 0 && all.length && !$('messages').querySelector('.helperHead')) $('messages').prepend(el('div', { className: 'user helperHead' }, headNode(chat.helper.kind)));
+
+    // Under "/test" or "/research": what the helper is doing. Its answer comes as a message of its own.
+    const reported = new Set(all.map(m => helperPart(m, 'report')?.metadata.id).filter(Boolean));
+    for (const m of chat.helper ? [] : all) {
+      const { id, helper: kind } = helperPart(m, 'start')?.metadata || {};
+      if (!id) continue;
+      const state = reported.has(id) ? 'done' : now?.id !== id ? 'old' : now.busy ? 'working' : now.done || 'ending';
+      if (m.helperState === state) continue;
+      m.helperState = state;
+      m.helperNode?.remove();
+      m.helperNode = null;
+      if (state === 'done') continue;
+      const text = WORDS[kind][state] || (state === 'ending' ? `${WORDS[kind].name} is done. The answer comes in a moment.` : `${WORDS[kind].name} ended without an answer. Its chat may show why.`);
+      m.node.after(m.helperNode = el('div', { className: 'helperNow' }, el('p', { className: `meta${state === 'working' ? ' live' : ''}`, textContent: text }), el('div', { className: 'acts' }, openButton(kind, id), state === 'working' ? stopButton(kind, id) : '')));
+    }
+
+    // Test it, under the newest answer.
+    const last = all.at(-1);
+    const turn = all.slice(all.findLastIndex(m => m.info.role === 'user' && [...m.parts.values()].some(e => e.data.type === 'text' && !e.data.synthetic)) + 1);
+    const offer = !chat.helper && !chat.busy && !chat.sending && !chat.draft && !now?.busy && last?.info.role === 'assistant' && last.info.finish === 'stop' && !last.info.error && currentModel()?.tools && madeSomething(turn);
+    for (const m of all) if (m.testNode && !(offer && m === last)) { m.testNode.remove(); m.testNode = null; }
+    if (offer && !last.testNode) {
+      const button = mini('Test it', () => startHelper('tester'));
+      button.title = 'A second AI tries it in the browser and tells you what works. Same as typing /test.';
+      last.testNode = el('div', { className: 'acts' }, button);
+    }
+    if (offer) last.node.append(last.testNode); // stays the last line
+  });
+}

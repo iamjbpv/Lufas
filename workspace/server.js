@@ -14,10 +14,11 @@ const strata = require('./strata.js');
 const userApps = require('./apps.js');
 const chatModels = require('./chatmodels.js');
 const online = require('./online.js');
+const helperChats = require('./helpers.js');
 
 const PORT = Number(process.env.PORT) || 5161;
 const ARTIFACT_PORT = Number(process.env.ARTIFACT_PORT) || 5162; // a separate address, so artifacts stay apart from this page
-const OPENCODE = 'http://127.0.0.1:5160';
+const OPENCODE = process.env.OPENCODE_URL || 'http://127.0.0.1:5160';
 const OLLAMA = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
 // New projects go here, apart from Lufas's own code. Before the new name, the folder was called TinkerDeck.
 const HOME_FOLDER = [path.join(os.homedir(), 'TinkerDeck')].find(old => fs.existsSync(old)) || path.join(os.homedir(), 'Lufas');
@@ -39,6 +40,7 @@ const FILES = {
   '/chat.js': ['chat.js', 'text/javascript; charset=utf-8'],
   '/sidebar.js': ['sidebar.js', 'text/javascript; charset=utf-8'],
   '/attach.js': ['attach.js', 'text/javascript; charset=utf-8'],
+  '/helpers-view.js': ['helpers-view.js', 'text/javascript; charset=utf-8'],
   '/auto.js': ['auto.js', 'text/javascript; charset=utf-8'],
   '/make3d.js': ['make3d.js', 'text/javascript; charset=utf-8'],
   '/add-model.js': ['add-model.js', 'text/javascript; charset=utf-8'],
@@ -62,12 +64,14 @@ function readFolders() {
   return [HOME_FOLDER];
 }
 
-async function opencode(route, dir) {
+async function opencode(route, dir, body, method = body ? 'POST' : 'GET') {
   const url = `${OPENCODE}${route}?directory=${encodeURIComponent(dir)}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  const res = await fetch(url, { method, signal: AbortSignal.timeout(body ? 30000 : 8000), ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
   if (!res.ok) throw new Error(`opencode answered ${res.status}`);
-  return res.json();
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
+const helpers = helperChats.create({ call: opencode, folders: readFolders, listening: () => userApps.listening(), isAppPort: port => isAppPort(port), artifactPort: ARTIFACT_PORT });
 
 // opencode's automatic naming is off, so use the first message as the name.
 async function nameOf(session, dir) {
@@ -78,7 +82,7 @@ async function nameOf(session, dir) {
     const first = messages.find(m => m.info.role === 'user');
     const part = first && first.parts.find(p => p.type === 'text' && !p.synthetic && p.text.trim());
     if (part) {
-      const text = part.text.trim().replace(/\s+/g, ' ').slice(0, 80);
+      const text = part.text.trim().replace(/^\/research\s+/i, '').replace(/\s+/g, ' ').slice(0, 80);
       names.set(session.id, text);
       return text;
     }
@@ -92,8 +96,9 @@ async function listSessions() {
       const [all, status, permissions, questions] = await Promise.all(
         ['/session', '/session/status', '/permission', '/question'].map(route => opencode(route, dir)));
       const waiting = new Set([...permissions, ...questions].map(r => r.sessionID));
+      const working = helpers.newest(all, status, dir);
       const recent = all
-        .filter(s => !s.parentID && s.directory.toLowerCase() === dir.toLowerCase())
+        .filter(s => !helpers.kindOf(s) && s.directory.toLowerCase() === dir.toLowerCase())
         .sort((a, b) => b.time.updated - a.time.updated)
         .slice(0, 30);
       const sessions = await Promise.all(recent.map(async s => ({
@@ -102,6 +107,7 @@ async function listSessions() {
         updated: s.time.updated,
         busy: Boolean(status[s.id] && status[s.id].type !== 'idle'),
         waiting: waiting.has(s.id),
+        helper: working.get(s.id),
       })));
       return { dir, sessions };
     } catch (error) {
@@ -162,12 +168,8 @@ async function whoOpened(url) {
       }
     }
   }
-  // A helper AI works for the chat that started it.
-  for (let n = 0; best.id && n < 5; n++) {
-    const { parentID } = await opencode(`/session/${best.id}`, best.dir).catch(() => ({}));
-    if (!parentID) break;
-    best.id = parentID;
-  }
+  // A helper keeps its pages in its own chat, where the user can watch it.
+  if (best.id && helpers.kindOf(await opencode(`/session/${best.id}`, best.dir).catch(() => null))) return { id: best.id, asked: true };
   return { id: best.id || '', asked: Boolean(best.id) && browser.asksToSee(await lastWish(best.id, best.dir)) };
 }
 // The user's newest message in a chat.
@@ -534,6 +536,7 @@ async function watchChats() {
         let event;
         try { event = JSON.parse(line.slice(5)); } catch { continue; }
         const { type, properties } = event.payload || {};
+        if (type === 'session.status' && properties.status?.type === 'idle') helpers.ended(properties.sessionID, event.directory).catch(() => {});
         if (type === 'session.status' && properties.status?.type === 'retry' && LOST.test(properties.status.message)) revive(properties.sessionID, event.directory).catch(() => {});
       }
     }
@@ -558,6 +561,12 @@ function fromUser(req) {
   if (!req.headers.origin || !/^application\/json/.test(req.headers['content-type'] || '')) return false;
   if (/HeadlessChrome/.test(req.headers['user-agent'] || '')) return false;
   return !browser.state().tabs.some(tab => page.test(tab.url));
+}
+
+// Starts a helper for a chat: /test or /research. Only this page may send it.
+async function startHelper(req, res) {
+  if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  try { sendJson(res, 200, await helpers.start(JSON.parse(await readBody(req, 100000)) || {})); } catch (error) { if (!res.headersSent) sendJson(res, 400, { error: error.message }); }
 }
 
 // Choose which 3D model the page uses. Only this page may send it.
@@ -734,6 +743,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && route === '/api/3d/dismiss') return await dismiss3d(req, res);
     const action = /^\/api\/3d\/(key|forget-key|confirm)$/.exec(route);
     if (req.method === 'POST' && action) return await tripo3d(req, res, action[1]);
+    if (req.method === 'POST' && route === '/api/helper') return await startHelper(req, res);
     if (req.method === 'POST' && route === '/api/prepare') return await prepareModel(req, res);
     const folderAction = { '/api/folders': 'add', '/api/folders/remove': 'remove', '/api/folders/new': 'new', '/api/browse': 'browse' }[route];
     if (req.method === 'POST' && folderAction) return await folderRequest(req, res, folderAction);

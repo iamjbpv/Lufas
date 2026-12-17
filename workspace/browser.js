@@ -8,7 +8,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = 5163;
+const PORT = Number(process.env.LUFAS_BROWSER_PORT) || 5163;
 const IN_WINDOW = process.env.LUFAS_BROWSER === 'window';
 const PROFILE = path.join(process.env.LUFAS_DATA || path.dirname(__dirname), '.opencode-home', 'browser-profile'); // emptied at every start
 const FRAME_GAP = 16; // ms before the next picture. They come only while the page changes

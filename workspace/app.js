@@ -30,6 +30,7 @@ function newSession(dir) {
 
 function markCurrent() {
   for (const b of document.querySelectorAll('.session')) b.setAttribute('aria-current', b.dataset.id === chat.id);
+  markHelpers();
 }
 
 function timeAgo(ms) {
@@ -45,7 +46,11 @@ function sessionNode(dir, s) {
   const b = el('button', { className: 'session', title: s.name, onclick: () => openSession(dir, s.id) },
     el('span', { textContent: s.name }), el('small', { className: state[0], textContent: state[1] }));
   b.dataset.id = s.id;
-  return el('div', { className: 'sessionRow' }, b, pinButton(dir, s));
+  const row = el('div', { className: 'sessionRow' }, b, pinButton(dir, s));
+  if (!s.helper) return row;
+  const both = document.createDocumentFragment();
+  both.append(row, helperRow(dir, s));
+  return both;
 }
 
 function drawSessions(folders) {
@@ -70,6 +75,7 @@ async function refreshSessions() {
   try {
     const folders = await (await fetch('/api/sessions')).json();
     drawSessions(folders);
+    drawHelpers();
     autoElsewhere(folders);
     // When the AI finishes, reload the app so its changes show.
     const busy = new Set(folders.flatMap(f => f.sessions).filter(s => s.busy).map(s => s.id));
@@ -595,7 +601,7 @@ window.addEventListener('focus', loadInstalled);
 document.addEventListener('DOMContentLoaded', async () => {
   const folders = await refreshSessions() || [];
   const saved = localStorage.session;
-  const home = folders.find(f => f.sessions.some(s => s.id === saved));
+  const home = folders.find(f => f.sessions.some(s => s.id === saved || s.helper?.id === saved));
   if (home) await openSession(home.dir, saved);
   else if (folders.length) newSession((folders.find(f => f.dir === localStorage.folder) || folders[0]).dir);
   await refreshApps();

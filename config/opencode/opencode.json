@@ -16,7 +16,6 @@
     "preserve_recent_tokens": 5000
   },
   "tools": {
-    "task": false,
     "todowrite": false,
     "skill": false,
     "browser_emulate_media": false,
@@ -136,10 +135,66 @@
         "artifact_step": "deny",
         "artifact_make_3d": "deny"
       }
+    },
+    "tester": {
+      "mode": "primary",
+      "description": "Tries what was built, in the browser. Cannot change files, run commands or build.",
+      "prompt": "{file:./tester.md}",
+      "permission": {
+        "*": "deny",
+        "read": {
+          "*": "allow",
+          "*.env": "deny",
+          "*.env.*": "deny"
+        },
+        "grep": "allow",
+        "glob": "allow",
+        "artifact_read": "allow",
+        "browser_click": "allow",
+        "browser_console_messages": "allow",
+        "browser_evaluate": "allow",
+        "browser_find": "allow",
+        "browser_handle_dialog": "allow",
+        "browser_navigate": "allow",
+        "browser_press_key": "allow",
+        "browser_resize": "allow",
+        "browser_select_option": "allow",
+        "browser_snapshot": "allow",
+        "browser_tabs": "allow",
+        "browser_take_screenshot": "allow",
+        "browser_type": "allow",
+        "browser_wait_for": "allow"
+      }
+    },
+    "research": {
+      "mode": "all",
+      "description": "Looks something up on several websites and brings back a short answer with links. Use it when the user asks for research, or wants things from the web compared. Not for one page, for the user's own files, or for something you can answer yourself.",
+      "prompt": "{file:./research.md}",
+      "steps": 30,
+      "permission": {
+        "*": "deny",
+        "webfetch": "allow",
+        "browser_click": "allow",
+        "browser_find": "allow",
+        "browser_navigate": "allow",
+        "browser_snapshot": "allow",
+        "browser_tabs": "allow",
+        "browser_wait_for": "allow"
+      }
+    },
+    "general": {
+      "disable": true
+    },
+    "explore": {
+      "disable": true
     }
   },
   "permission": {
     "edit": "allow",
+    "task": {
+      "*": "deny",
+      "research": "allow"
+    },
     "bash": {
       "*": "ask",
       "*Stop-Process*": "deny",

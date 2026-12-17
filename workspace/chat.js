@@ -8,6 +8,7 @@ const chat = {
   busy: false, sending: false, retry: '', startedAt: 0, sentAt: 0,
   draft: null,           // the message being sent, shown until opencode has it
   loading: '',           // name of the local model that is being loaded
+  helper: null,          // in the chat of a helper: { kind, of }, its kind and the chat it works for
   plan: false,           // Plan first: the AI plans and cannot change anything
   models: [], installed: null, model: localStorage.model || '', pictures: [], files: [], events: null, load: 0,
 };
@@ -59,7 +60,8 @@ function showError(message) {
 
 async function openChat(dir, id) {
   const changedFolder = dir !== chat.dir;
-  Object.assign(chat, { dir, id: id || '', busy: false, sending: false, draft: null, loading: '', retry: '', startedAt: 0, sentAt: 0 });
+  Object.assign(chat, { dir, id: id || '', busy: false, sending: false, draft: null, loading: '', retry: '', startedAt: 0, sentAt: 0, helper: null });
+  $('messages').classList.remove('showCopied');
   chat.messages.clear();
   chat.requests.clear();
   setPlanFirst(false);
@@ -79,11 +81,12 @@ async function loadChat() {
   if (!chat.id) return;
   const id = chat.id;
   try {
-    const [messages, status, permissions, questions] = await Promise.all([
-      api(`/session/${id}/message`), api('/session/status'), api('/permission'), api('/question'),
+    const [session, messages, status, permissions, questions] = await Promise.all([
+      api(`/session/${id}`), api(`/session/${id}/message`), api('/session/status'), api('/permission'), api('/question'),
     ]);
     if (load !== chat.load || id !== chat.id) return;
     chat.messages.clear();
+    chat.helper = session.metadata?.helper ? { kind: session.metadata.helper, of: session.metadata.of } : session.parentID ? { kind: 'research', of: session.parentID } : null;
     $('messages').replaceChildren();
     keepBottom(() => {
       for (const m of messages) setMessage(m.info, m.parts);
@@ -93,6 +96,7 @@ async function loadChat() {
     for (const p of permissions) ask(p);
     for (const q of questions) addRequest('question', q);
     setStatus(status[id] || { type: 'idle' });
+    if (chat.helper && chat.busy) selectTab('tabBrowser'); // watch it work
     // Carry on with the model this chat used last.
     const last = messages.filter(m => m.info.role === 'user').pop()?.info;
     const used = last?.model?.modelID && `${last.model.providerID}/${last.model.modelID}`;
@@ -311,6 +315,7 @@ function setPart(part) {
   if (!entry) m.parts.set(part.id, entry = { node: undefined });
   entry.data = part;
   drawPart(m, entry);
+  if (part.metadata?.helper) drawHelpers();
 }
 
 const pending = new Set();
@@ -369,7 +374,7 @@ function foldSteps() {
     if (m.info.role === 'user') { run = null; continue; }
     for (const entry of m.parts.values()) {
       if (!entry.node) continue;
-      if (entry.data.type !== 'tool' && entry.data.type !== 'reasoning') { run = null; continue; }
+      if (entry.data.type !== 'tool' && entry.data.type !== 'reasoning' || entry.data.tool === 'task') { run = null; continue; } // a helper stays in sight
       if (!run) runs.push(run = []);
       run.push(entry);
     }
@@ -484,6 +489,7 @@ function partNode(m, part) {
     if (part.type === 'text' && part.text.startsWith('Lufas check:')) return el('p', { className: 'meta note', textContent: 'Lufas asked the AI to check its work.' });
     if (part.type === 'text' && part.text.startsWith('Lufas help:')) return el('p', { className: 'meta note', textContent: 'The AI was stuck, so Lufas gave it a new start with what went wrong.' });
     if (part.type === 'text' && part.text.startsWith('Lufas report:')) return el('p', { className: 'meta note', textContent: 'The AI got stuck again, so Lufas asked it to say what works and what does not.' });
+    if (part.type === 'text' && part.metadata?.helper) return helperNode(part);
     if (part.type === 'file' && /^data:image\//.test(part.url)) return el('img', { src: part.url, alt: part.filename || 'Attached picture' });
     const file = sentFile(part);
     if (file) return file;
@@ -492,6 +498,7 @@ function partNode(m, part) {
   }
   if (part.type === 'text') {
     if (!part.text.trim() || part.synthetic) return null;
+    if (chat.helper?.kind === 'tester' && ownReport(part.text)) return ownReport(part.text);
     // The AI's own summary of older messages: kept, but folded away.
     return m.info.summary === true ? el('details', { className: 'step' },
       el('summary', { textContent: 'What the AI remembers from earlier' }), el('div', { className: 'body' }, markdown(part.text))) : markdown(part.text);
@@ -537,6 +544,7 @@ function madeIn({ type, tool, state }) {
 
 function toolNode(part) {
   const { tool, state } = part;
+  if (tool === 'task') return taskNode(part);
   const input = state.input || {};
   const [name, detail] = describeTool(tool, input);
   const suffix = { pending: ' (preparing)', running: ' (running)', error: ' (failed)' }[state.status] || '';
@@ -835,7 +843,7 @@ function drawWaiting() {
   const all = [...chat.messages.values()];
   const read = all.reduce((id, m) => m.info.parentID > id ? m.info.parentID : id, '');
   all.forEach((m, n) => {
-    if (m.info.role !== 'user') return;
+    if (m.info.role !== 'user' || helperPart(m, 'start') || helperPart(m, 'report')) return; // nothing to answer
     const before = all[n - 1];
     let text = '';
     if (m.info.id > read && before) {
@@ -910,6 +918,7 @@ function drawMeta() {
     }
     last.node.append(last.metaNode);
   }));
+  drawHelpers();
 }
 
 /* Writing a message */
@@ -950,10 +959,10 @@ function drawPictures() {
 // Plan first uses the "planner" agent from opencode.json, which cannot change files or run commands.
 function setPlanFirst(on) {
   chat.wantsPlan = on;
-  chat.plan = on && Boolean(chat.canPlan);
-  $('planFirst').hidden = !chat.canPlan;
+  chat.plan = on && Boolean(chat.canPlan) && !chat.helper;
+  $('planFirst').hidden = !chat.canPlan || Boolean(chat.helper);
   $('planFirst').setAttribute('aria-pressed', chat.plan);
-  $('prompt').placeholder = chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
+  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
 }
 $('planFirst').onclick = () => { setPlanFirst(!chat.plan); $('prompt').focus(); };
 
@@ -975,12 +984,24 @@ async function endWait(id, dir) {
   for (let i = 0; i < 20 && await status() !== 'idle'; i++) await new Promise(done => setTimeout(done, 250));
 }
 
+// Only one local model fits on the graphics card, so the server swaps them first.
+async function loadModel(model, draft) {
+  if (isOnline(model)) return;
+  chat.loading = model.name.replace(/\s*\(.*\)$/, '');
+  drawStatus();
+  const ready = await fetch('/api/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: model.provider, model: model.id }) });
+  if (!ready.ok) throw new Error((await ready.json().catch(() => ({}))).error || 'The model did not start.');
+  if (chat.sending === draft) { chat.loading = ''; if (!chat.busy) chat.startedAt = Date.now(); drawStatus(); }
+}
+
 // force: the user already saw the hint about 3D and chose to send.
 async function send(force) {
   const text = $('prompt').value.trim();
   const pictures = [...chat.pictures];
   const files = [...chat.files];
   if ((!text && !pictures.length && !files.length) || chat.sending) return;
+  const command = commandIn(text);
+  if (command) return startHelper(command.kind, command.ask);
   const model = currentModel();
   if (!model) return showError('No AI model was found. Check that opencode is running.');
   if (!isInstalled(model)) return showError(`${model.name} cannot run. ${chat.ollamaOff || 'It is not installed'}. Choose another model.`);
@@ -993,8 +1014,8 @@ async function send(force) {
   const draft = { since: Date.now(), node: el('div', { className: 'user' }, text && el('div', { textContent: text }),
     ...pictures.map(p => el('img', { src: p.url, alt: p.name })), ...files.map(f => fileChip(f.name, 'Attached'))) };
   const here = () => chat.draft === draft || (chat.dir === dir && chat.id === id && id !== '');
-  const planning = chat.plan;
-  const extra = webParts3d(), tools = { artifact_make_3d: !planning && toolOn3d(pictures) };
+  const planning = chat.plan, helper = chat.helper?.kind;
+  const extra = webParts3d(), tools = { artifact_make_3d: !planning && !helper && toolOn3d(pictures) };
   make3d.fromWeb = false;
   chat.sending = draft;
   chat.draft = draft;
@@ -1011,14 +1032,7 @@ async function send(force) {
   drawStatus();
   try {
     if (id) await endWait(id, dir);
-    if (!isOnline(model)) {
-      // Only one local model fits on the graphics card, so the server swaps them first.
-      chat.loading = model.name.replace(/\s*\(.*\)$/, '');
-      drawStatus();
-      const ready = await fetch('/api/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: model.provider, model: model.id }) });
-      if (!ready.ok) throw new Error((await ready.json().catch(() => ({}))).error || 'The model did not start.');
-      if (chat.sending === draft) { chat.loading = ''; if (!chat.busy) chat.startedAt = Date.now(); drawStatus(); }
-    }
+    await loadModel(model, draft);
     if (!id) {
       id = (await api('/session', {}, dir)).id;
       // The user may have opened another chat meanwhile. The message still goes to its own chat.
@@ -1032,7 +1046,7 @@ async function send(force) {
       }
     }
     const ids = [...extra, ...await pictureParts3d(pictures), ...await pictureFiles(pictures, dir), ...await fileParts(files, dir)];
-    await api(`/session/${id}/prompt_async`, { model: { providerID: model.provider, modelID: model.id }, ...(planning ? { agent: 'planner' } : model.tools ? {} : { agent: 'chat' }), tools, parts: [
+    await api(`/session/${id}/prompt_async`, { model: { providerID: model.provider, modelID: model.id }, ...(helper ? { agent: helper } : planning ? { agent: 'planner' } : model.tools ? {} : { agent: 'chat' }), tools, parts: [
       ...(text ? [{ type: 'text', text }] : []),
       ...pictures.map(p => ({ type: 'file', mime: 'image/png', url: p.url, filename: p.name })),
       ...ids,

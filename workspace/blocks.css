@@ -351,3 +351,25 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 #adderOnline[hidden] { display: none; }
 #adderBody .size { display: flex; flex: 1 0 100%; align-items: center; gap: 10px; color: var(--dim); font-size: 13px; }
 #adderBody .size select { width: auto; min-width: 90px; height: 32px; }
+
+/* The helpers: tester and research */
+#composer { position: relative; }
+#commands { left: 0; bottom: calc(100% + 8px); width: min(420px, 100%); }
+#chat:has(.start) #commands { top: auto; bottom: calc(100% + 8px); }
+.sessionRow.child { margin-left: 16px; }
+.user:has(> .report) { width: auto; max-width: none; padding: 0; background: none; white-space: normal; }
+.user > .report ~ div { width: fit-content; max-width: 85%; margin: 24px 0 0 auto; padding: 10px 14px; background: var(--active); border-radius: var(--radius); white-space: pre-wrap; }
+.user.copied, .copied + .helperNow { display: none; }
+#commands .choice.chosen { background: var(--hover); }
+#commands .choice small { white-space: normal; }
+.assistant.copied { display: none; }
+.showCopied .user.copied, .showCopied .assistant.copied { display: block; opacity: .7; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.checks, .md .checks { list-style: none; margin: 0; padding: 0; }
+.checks li, .md .checks li { display: flex; gap: 10px; padding: 3px 0; }
+.checks b { flex: 0 0 104px; font-weight: 600; }
+.checks .good { color: var(--add); }
+.checks .bad { color: var(--error); }
+.checks .open { color: var(--dim); }
+.helperNow { margin: 0 0 18px; }
+.helperNow .live { color: var(--accent); }
