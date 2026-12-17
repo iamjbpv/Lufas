@@ -1,15 +1,17 @@
 // The AI's browser, shown in the workspace's Browser tab.
-// Starts one Chrome with no window. The AI's browser tool connects to the same Chrome
-// (see --cdp-endpoint in opencode.json), so the user and the AI share its pages.
-// Only Node built-ins. Chrome's control port listens on this PC only.
+// In the Lufas window, the pages are real ones inside it: see desktop/browser.js. Opened with start.cmd, this
+// starts one Chrome with no window and shows live pictures of it. The AI's browser tool connects to the same
+// browser (see --cdp-endpoint in opencode.json), so the user and the AI share its pages.
+// Only Node built-ins. The browser's control port listens on this PC only.
 'use strict';
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
 const PORT = 5163;
+const IN_WINDOW = process.env.LUFAS_BROWSER === 'window';
 const PROFILE = path.join(path.dirname(__dirname), '.opencode-home', 'browser-profile'); // emptied at every start
-const FRAME_GAP = 120; // ms between pictures, so the live view stays light
+const FRAME_GAP = 16; // ms before the next picture. They come only while the page changes
 const USER_PAUSE = 3000; // ms after a click or key in which a page change counts as the user's
 const ARTIFACT_PAGE = /^http:\/\/127\.0\.0\.1:5162\//;
 
@@ -22,6 +24,7 @@ const tabs = new Map(); // target id -> { url, title, owner, quiet }. The owner 
 const UNKNOWN = '?'; // the owner while it is being looked up, so the tab does not flash in another chat
 let findChat = async () => ({ id: '', asked: false }); // set by server.js: which chat's AI is opening this address, and did its user ask to see a page?
 const viewers = new Map(); // open live views -> the chat each one shows
+const still = new Set(); // views that show the real page, so they need no pictures
 let current = ''; // the tab being shown
 let session = ''; // its control session
 let size = null; // its width and height in page pixels
@@ -59,7 +62,7 @@ async function connect() {
   let info = null;
   try { info = await (await fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: AbortSignal.timeout(2000) })).json(); } catch {}
   if (!info?.webSocketDebuggerUrl) {
-    if (!chrome) { launch(); publish(); }
+    if (!chrome && !IN_WINDOW) { launch(); publish(); }
     setTimeout(connect, chrome ? 500 : 5000);
     return;
   }
@@ -114,7 +117,7 @@ function receive({ id, result, error, method, params, sessionId }) {
   if (!sessionId || sessionId !== session) return;
   if (method === 'Page.screencastFrame') {
     size = { w: params.metadata.deviceWidth, h: params.metadata.deviceHeight };
-    for (const view of viewers.keys()) if (view.writableLength < 2e6) write(view, 'frame', params.data);
+    for (const view of viewers.keys()) if (!still.has(view) && view.writableLength < 2e6) write(view, 'frame', params.data);
     // Chrome sends the next picture only after this answer.
     setTimeout(() => send('Page.screencastFrameAck', { sessionId: params.sessionId }, sessionId).catch(() => {}), FRAME_GAP);
   } else if (method === 'Page.javascriptDialogOpening') {
@@ -187,7 +190,7 @@ async function show(id) {
 // Gives the shown page the size of the Browser tab. Pictures keep the size from when they were started, so start them again.
 async function fit() {
   const on = session;
-  if (!room || !on) return;
+  if (!room || !on || IN_WINDOW) return; // in the window, the page already has the right size
   try { await send('Emulation.setDeviceMetricsOverride', { width: room.w, height: room.h, deviceScaleFactor: 1, mobile: false }, on); } catch { return; }
   for (const wait of [0, 300]) setTimeout(() => { if (session === on) film(); }, wait); // the second one is for a slow page
 }
@@ -195,7 +198,7 @@ async function fit() {
 // Starting again makes Chrome send a picture even when the page is not changing.
 function film() {
   act('Page.stopScreencast');
-  if (viewers.size) act('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 2560, maxHeight: 2560 });
+  if (viewers.size > still.size) act('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 2560, maxHeight: 2560 });
 }
 
 const write = (view, event, data) => view.write(`event: ${event}\ndata: ${data}\n\n`);
@@ -217,12 +220,13 @@ function publish() {
   publishing ||= setTimeout(() => { publishing = null; announce(); }, 30);
 }
 
-function watch(res, chat = '') {
+function watch(res, chat = '', real = false) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
   viewers.set(res, chat);
+  if (real) still.add(res);
   write(res, 'state', JSON.stringify(state()));
   film();
-  res.on('close', () => { viewers.delete(res); if (!viewers.size) film(); });
+  res.on('close', () => { viewers.delete(res); still.delete(res); if (viewers.size === still.size) film(); });
 }
 
 /* What the user does in the tab */
@@ -285,6 +289,14 @@ function input(event) {
   }
   if (kind === 'drop' && owner) {
     return void dropTabs(owner).catch(() => {});
+  }
+  // The user dragged a tab in front of another one, or to the end.
+  if (kind === 'order' && tabs.has(event.id)) {
+    const all = [...tabs].filter(([id]) => id !== event.id), at = all.findIndex(([id]) => id === event.next);
+    all.splice(at < 0 ? all.length : at, 0, [event.id, tabs.get(event.id)]);
+    tabs.clear();
+    for (const [id, tab] of all) tabs.set(id, tab);
+    return publish();
   }
   if (kind !== 'move' && kind !== 'wheel') userActed = Date.now();
   if (['down', 'up', 'move', 'wheel'].includes(kind)) {

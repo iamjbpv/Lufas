@@ -629,7 +629,7 @@ const server = http.createServer(async (req, res) => {
     const model = /^\/api\/artifacts\/([a-z0-9-]+)\/(\d{1,6})\/3d$/.exec(route);
     if (req.method === 'GET' && model) return downloadModel(res, model[1], Number(model[2]));
     if (req.method === 'GET' && route === '/api/browser') return sendJson(res, 200, browser.state());
-    if (req.method === 'GET' && route === '/api/browser/stream') return browser.watch(res, (url.searchParams.get('chat') || '').slice(0, 80));
+    if (req.method === 'GET' && route === '/api/browser/stream') return browser.watch(res, (url.searchParams.get('chat') || '').slice(0, 80), url.searchParams.has('real'));
     if (req.method === 'POST' && route === '/api/browser/input') return await browserInput(req, res);
     if (req.method === 'GET' && route === '/api/3d') return sendJson(res, 200, await models3d.state());
     if (req.method === 'POST' && route === '/api/3d/pick') return await pick3d(req, res);

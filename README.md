@@ -21,7 +21,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 - **Artifacts.** Plans, designs, charts, small games and 3D scenes open beside the chat. Move around, zoom, leave notes, go back to older versions, view the code or download them. Each chat shows only its own artifacts. **Your library** lists all of them and takes you to the chat that made one.
 - **Plan first.** Switch it on, and the AI writes a plan instead of building. It cannot change files or run commands until you press **Start building**. Then each step is ticked after the AI has tested it.
 - **Optional 3D AI.** Turn a picture into a detailed 3D model. It is off until you choose one: see [3D models](#3d-models).
-- **A browser you share with the AI.** Ask it to open a page, then click or type in it yourself. What the AI looks up on its own stays in the background, and **Show AI's pages** brings it up.
+- **A real browser you share with the AI.** It is built into the Lufas window. Ask the AI to open a page, then click, scroll or type in it yourself. Drag its tabs into any order. What the AI looks up on its own stays in the background, and **Show AI's pages** brings it up.
 - **Running App.** The apps the AI starts open in their own tab. See if an app is running, read its messages and errors, restart or stop it, and press **Ask AI to fix it** when something breaks.
 - **Each chat has its own tabs.** You see only the apps and pages that belong to the open chat, by name.
 - **Send while it works.** You can write to the AI while it is busy. It reads your message after its current step.
@@ -61,7 +61,6 @@ Install these first:
 
 - [Ollama](https://ollama.com/download), which runs the AI model
 - [Node.js](https://nodejs.org) 22 or newer
-- [Google Chrome](https://www.google.com/chrome/), used for the Browser tab
 
 ## Install
 
@@ -84,7 +83,7 @@ Closing the window stops Lufas. It asks first when the AI is still working. Pres
 
 Already have an older Lufas? Get the new files with `git pull`, then run `.\install.cmd` again.
 
-To use Lufas in your own browser instead, run `.\start.cmd`. It opens `http://127.0.0.1:5161`. Keep the black window open while you work, and close it to stop.
+To use Lufas in your own browser instead, run `.\start.cmd`. It opens `http://127.0.0.1:5161`. Keep the black window open while you work, and close it to stop. This way, the Browser tab needs [Google Chrome](https://www.google.com/chrome/) and shows a live picture of each page, so it is less sharp and smooth than in the window.
 
 New projects go in a `Lufas` folder in your Windows user folder. To work on something else, press **+** in the message box and choose **Add folder**.
 
@@ -139,7 +138,8 @@ Bigger models usually give better results. Small ones struggle with long tasks a
 
 - **Local models keep your chats on your PC.** If you choose an online model, your messages go to that provider.
 - **Tripo gets your picture** only after you press Yes. Your Tripo key is stored encrypted for your Windows account, and the AI never sees it.
-- **The AI can use the internet** when it opens pages in the Browser tab.
+- **The AI can use the internet** when it opens pages in the Browser tab. It shares that browser with you, so it can also use a site you are signed in to there. Closing Lufas signs you out.
+- **In the Lufas window, pages in the Browser tab cannot control Lufas**, or use your camera, microphone or location.
 - **The AI can edit files in the folder you open without asking.** Use Git or keep a backup.
 - **It asks before running commands**, unless you turn on Auto. Auto still asks about risky ones, such as deleting or installing, and says why. When the AI wants to run a PowerShell script from your project folder, Auto reads the script first and uses the same rules on what is inside. It lets the AI tidy up temporary files and screenshots it made itself.
 - **It is meant for one person on one PC.** Its local connections have no password, so don't open them to your network or the internet.
@@ -148,17 +148,12 @@ AI makes mistakes. Check its work before you rely on it.
 
 ## Common problems
 
+Lufas usually says on screen what is wrong and what to do. For the rest:
+
 | Problem | Try this |
 |---|---|
-| A model is greyed out in the AI menu | The reason is written under its name. For "Ollama is closed", open **Add a model** and press **Start Ollama**. For a drive that is not connected, connect it and start Ollama |
-| "Cannot connect to API" | Ollama closed while you were chatting. Start it again in the same way, then send your message again |
-| Artifacts are white | Use the Lufas window, Chrome or Edge. The browser inside the Claude app blocks these pages |
-| The Browser tab is empty | Check that Google Chrome is installed, then restart Lufas: press **Alt**, then **Lufas**, **Restart Lufas** |
-| Running App says "This is a helper program" | Nothing is wrong. The AI started a program with no page of its own, such as a small server for photos. Press **Stop** if nothing needs it anymore |
-| "Lufas is not installed yet", or there is no desktop icon | Run `install.cmd` |
+| "Cannot connect to API" | Ollama closed while you were chatting. Open **Add a model**, press **Start Ollama**, then send your message again |
 | Replies are very slow | Close games and other programs that use the graphics card. Or choose a smaller context size in **Add a model**, or a smaller model |
-| The chat says "Paused" | The chat was full again right after a summary, so Lufas stopped it from going round in circles. Send "continue", or start a new chat for the next part |
-| "Another program is using the graphics card" | Close games and other AI programs, then make the 3D model again |
 | Lufas does not start | Make sure nothing else is using ports 5160 to 5163. The reason is often in `engine.log` or `page.log`, in the `.opencode-home` folder |
 
 ## Your data

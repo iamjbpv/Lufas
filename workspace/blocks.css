@@ -89,6 +89,9 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 #webTabRow { display: flex; align-items: center; flex: none; padding-right: 10px; }
 #webTabRow[hidden] { display: none; }
 #webTabs { min-width: 0; flex: 0 1 auto; }
+.moving .tab { transition: transform .15s; }
+.moving .tab.moved { position: relative; z-index: 1; transition: none; opacity: .9; }
+@media (prefers-reduced-motion: reduce) { .moving .tab { transition: none; } }
 #webNew { flex: none; width: 32px; height: 32px; margin: 0 0 5px; padding: 0; border: 0; border-radius: 8px; background: none; box-shadow: none; transform: none; color: var(--dim); font-size: 18px; }
 #webNew:hover { color: var(--text); background: var(--hover); }
 #appTabRow { display: flex; align-items: center; flex: none; padding-right: 10px; }

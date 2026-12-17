@@ -25,7 +25,7 @@ set "CHROME="
 if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "CHROME=1"
 if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "CHROME=1"
 if exist "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe" set "CHROME=1"
-if not defined CHROME echo Google Chrome was not found. The Browser tab needs it: https://www.google.com/chrome/
+if not defined CHROME echo Google Chrome was not found. Only start.cmd needs it. The Lufas window has its own browser.
 
 if defined MISSING (
     echo.

@@ -1,6 +1,7 @@
 // Two tabs of the right column. Each chat has its own pages in both.
 // - Running App: the user's own apps, which run here directly, so they are smooth and have sound
-// - Browser: websites and the AI's pages, shown as a live picture of the AI's browser that the user can click and type in
+// - Browser: websites and the AI's pages. In the Lufas window, the real page lies over this tab. In another browser,
+//   it is a live picture of the AI's browser that the user can click and type in
 'use strict';
 
 const appView = (() => {
@@ -52,11 +53,13 @@ const appView = (() => {
   // Pages this chat's AI has open in the background. The user can look at them, for example when one needs a sign-in.
   const quietPages = () => (shown?.tabs || []).filter(t => t.quiet && t.owner === here && !/^http:\/\/127\.0\.0\.1:5162\/page\//.test(t.url));
 
+  let dragging = false; // a tab is being dragged, so the row is not drawn again until it is dropped
   function drawTabs() {
+    if (dragging) return;
     $('webQuiet').hidden = !quietPages().length;
     const web = (shown?.tabs || []).filter(t => !isElsewhere(t)).filter(t => !isBlank(t) || t.id === shown.current);
     const all = [
-      ...web.map(t => ({ key: t.id, name: nameOf(t), on: t.id === shown.current, open: () => send({ kind: 'tab', id: t.id }), close: () => { if (t.id === shown.current) wantWeb = ''; send({ kind: 'close', id: t.id }); setTimeout(poll, 400); } })),
+      ...web.map(t => ({ key: t.id, drop: next => reorder(t.id, next), name: nameOf(t), on: t.id === shown.current, open: () => send({ kind: 'tab', id: t.id }), close: () => { if (t.id === shown.current) wantWeb = ''; send({ kind: 'close', id: t.id }); setTimeout(poll, 400); } })),
     ];
     const now = JSON.stringify([here, all]);
     if (now === drawnTabs) return;
@@ -75,9 +78,112 @@ const appView = (() => {
       const tab = el('div', { className: 'tab' }, open, close);
       tab.onauxclick = e => { if (e.button === 1) t.close(); };
       tab.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
+      if (t.drop) { tab.dataset.key = t.key; tab.onpointerdown = e => drag(e, tab, t.drop); }
       return tab;
     }));
     row.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  /* The real page, in the Lufas window */
+
+  let real = false; // is there a real browser behind this tab?
+  let placed = ''; // what the window was told last
+  let covered = false;
+  // A menu or message of Lufas would lie behind the real page, so a still picture takes its place until that closes.
+  function isCovered(box) {
+    if (document.body.classList.contains('dragging')) return true;
+    for (const x of [.02, .25, .5, .75, .98]) for (const y of [.02, .25, .5, .75, .98]) {
+      const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y);
+      if (top && !screen.contains(top) && !top.contains(screen)) return true;
+    }
+    return false;
+  }
+  async function put() {
+    const tab = webTab(), box = screen.getBoundingClientRect();
+    const seen = Boolean(tab) && !isBlank(tab) && !pane.hidden && !screen.hidden && box.width > 2 && box.height > 2;
+    const id = seen ? tab.id : '';
+    const over = seen && isCovered(box);
+    if (over && !covered) {
+      covered = true;
+      const still = await window.lufasWindow.picture(id).catch(() => '');
+      if (still) picture.src = still;
+    }
+    covered = over;
+    // One pixel inside, so the border stays visible.
+    const where = seen && !over ? { id, x: box.left + 1, y: box.top + 1, width: box.width - 2, height: box.height - 2 } : null;
+    const now = JSON.stringify(where);
+    if (now !== placed) { placed = now; window.lufasWindow.place(where); }
+  }
+  async function follow() {
+    await put();
+    requestAnimationFrame(follow);
+  }
+  window.lufasWindow?.hasBrowser().then(yes => {
+    if (!yes) return;
+    real = true;
+    let told = 0;
+    window.lufasWindow.onUser(() => { if (Date.now() - told > 500) { told = Date.now(); send({ kind: 'acted' }); } });
+    stream?.close();
+    stream = null;
+    watch();
+    follow();
+  });
+
+  // The tab follows the mouse, and the others make room for it.
+  function drag(e, tab, drop) {
+    if (e.button !== 0 || e.pointerType !== 'mouse' || e.target.closest('.close')) return;
+    const row = tab.parentElement, all = [...row.children], from = all.indexOf(tab);
+    const boxes = all.map(t => t.getBoundingClientRect()), box = boxes[from];
+    const room = all.length > 1 ? Math.abs(boxes[from ? from - 1 : 1].left - box.left) - (from ? boxes[from - 1].width : box.width) : 0;
+    const start = e.clientX, scrolled = row.scrollLeft;
+    let to = from;
+    const move = m => {
+      let by = m.clientX - start;
+      if (!dragging) {
+        if (Math.abs(by) < 5) return;
+        dragging = true;
+        tab.setPointerCapture(e.pointerId);
+        row.classList.add('moving');
+        tab.classList.add('moved');
+      }
+      const edge = row.getBoundingClientRect();
+      if (m.clientX > edge.right - 24) row.scrollLeft += 12; else if (m.clientX < edge.left + 24) row.scrollLeft -= 12;
+      by += row.scrollLeft - scrolled;
+      by = Math.max(boxes[0].left - box.left, Math.min(boxes[all.length - 1].right - box.right, by));
+      tab.style.transform = `translateX(${by}px)`;
+      // A tab gives way once the dragged one covers half of it.
+      to = from;
+      all.forEach((other, i) => {
+        if (i === from) return;
+        const middle = boxes[i].left + boxes[i].width / 2;
+        const left = i < from && box.left + by < middle, right = i > from && box.right + by > middle;
+        if (left) to = Math.min(to, i);
+        if (right) to = Math.max(to, i);
+        other.style.transform = left || right ? `translateX(${(left ? 1 : -1) * (box.width + room)}px)` : '';
+      });
+    };
+    const end = done => {
+      for (const [name, on] of listen) window.removeEventListener(name, on);
+      if (!dragging) return;
+      dragging = false;
+      row.classList.remove('moving');
+      const rest = all.filter(t => t !== tab);
+      if (done.type === 'pointerup' && to !== from) drop(rest[to]?.dataset.key || '');
+      drawnTabs = '';
+      drawTabs();
+    };
+    // On the window, because a fast mouse leaves the tab before the drag has started.
+    const listen = [['pointermove', move], ['pointerup', end], ['pointercancel', end], ['lostpointercapture', end]];
+    for (const [name, on] of listen) window.addEventListener(name, on);
+  }
+  // Puts a tab before another one, or last when there is none.
+  function reorder(id, next) {
+    const tab = shown.tabs.find(t => t.id === id);
+    if (!tab) return;
+    const rest = shown.tabs.filter(t => t !== tab), at = rest.findIndex(t => t.id === next);
+    rest.splice(at < 0 ? rest.length : at, 0, tab);
+    shown.tabs = rest; // at once, without waiting for the server
+    send({ kind: 'order', id, next });
   }
 
   function draw(state = shown) {
@@ -286,7 +392,7 @@ const appView = (() => {
     if (!visible) { stream?.close(); stream = null; return; }
     if (stream) return;
     streamOf = here;
-    const opened = stream = new EventSource(`/api/browser/stream?chat=${encodeURIComponent(here)}`);
+    const opened = stream = new EventSource(`/api/browser/stream?chat=${encodeURIComponent(here)}${real ? '&real=1' : ''}`);
     opened.addEventListener('state', e => { const state = JSON.parse(e.data); draw(state); notice(state); goBack(); tellSize(); });
     // Pictures of another chat's page are never shown.
     opened.addEventListener('frame', e => { if (!isElsewhere(currentTab(shown))) picture.src = `data:image/jpeg;base64,${e.data}`; });
@@ -305,7 +411,7 @@ const appView = (() => {
     clearTimeout(sizeTimer);
     sizeTimer = setTimeout(() => {
       const w = screen.clientWidth, h = screen.clientHeight;
-      if (!stream || !w || !h || sentSize === `${w}x${h}`) return;
+      if (real || !stream || !w || !h || sentSize === `${w}x${h}`) return;
       sentSize = `${w}x${h}`;
       send({ kind: 'size', w, h });
     }, 150);
@@ -391,10 +497,17 @@ const appView = (() => {
   /* Keyboard */
 
   function key(e, down) {
-    if (e.isComposing || /^F(5|11|12)$/.test(e.key)) return;
+    if (e.isComposing || /^F1[12]$/.test(e.key)) return;
+    // The same keys as in the Lufas window: they are for the page, not for Lufas.
+    const own = e.key === 'F5' || e.ctrlKey && !e.altKey && /^r$/i.test(e.key) ? 'reload' : e.altKey && !e.ctrlKey && { ArrowLeft: 'back', ArrowRight: 'forward' }[e.key];
+    if (own) {
+      e.preventDefault();
+      if (down && !e.repeat && !isElsewhere(currentTab(shown))) send({ kind: own });
+      return;
+    }
     const typed = e.getModifierState('AltGraph'); // such as @ or € on many keyboards
     const command = (e.ctrlKey || e.metaKey) && !typed;
-    if (command && /^[vr]$/i.test(e.key)) return; // paste is handled below, and Ctrl+R reloads the workspace
+    if (command && /^v$/i.test(e.key)) return; // paste is handled below
     e.preventDefault();
     if (down && e.key === 'Escape' && e.shiftKey) return $('webAddress').focus();
     const text = e.key === 'Enter' ? '\r' : e.key.length === 1 && !command && (typed || !e.altKey) ? e.key : '';
@@ -416,7 +529,7 @@ const appView = (() => {
     if (/^\d+$/.test(text)) return `http://localhost:${text}`;
     if (/^https?:\/\//i.test(text)) return text;
     if (/^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(text)) return `http://${text}`;
-    if (/\s/.test(text) || !text.includes('.')) return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
+    if (/\s/.test(text) || !text.includes('.')) return `https://www.google.com/search?q=${encodeURIComponent(text)}`;
     return `https://${text}`;
   }
   $('webBar').onsubmit = e => {

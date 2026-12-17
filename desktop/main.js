@@ -3,12 +3,14 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
+const browser = require('./browser.js');
 
 const HOME = path.resolve(__dirname, '..');
 const DATA = path.join(HOME, '.opencode-home');
 const PAGE = 'http://127.0.0.1:5161';
 const ENGINE = 'http://127.0.0.1:5160';
+const BROWSER_PORT = 5163; // also in opencode.json and workspace/browser.js
 const ICON = path.join(HOME, 'assets', 'icon.ico');
 const ID = 'lufas.desktop'; // ties the window and the shortcut together in the taskbar
 const ENGINE_LOG = path.join(DATA, 'engine.log');
@@ -22,6 +24,8 @@ let win = null;
 let engine = null; // only what this window started
 let page = null;
 let closing = false;
+let web = null; // the real browser of the Browser tab
+let hasWeb = false;
 
 /* The two programs */
 
@@ -35,6 +39,7 @@ function settings() {
     XDG_STATE_HOME: path.join(DATA, 'state'),
     XDG_CACHE_HOME: path.join(DATA, 'cache'),
     OPENCODE_DISABLE_AUTOUPDATE: '1',
+    ...(hasWeb && { LUFAS_BROWSER: 'window' }), // the page then starts no Chrome of its own
   };
   delete env.SHELL; // from Git Bash. The AI writes PowerShell commands.
   return env;
@@ -102,7 +107,7 @@ async function open() {
   const { width = 1440, height = 900, maximized = true } = savedSize();
   win = new BrowserWindow({
     width, height, minWidth: 900, minHeight: 600, show: false, title: 'Lufas', icon: ICON, backgroundColor: '#0e0e16', autoHideMenuBar: true,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false },
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, preload: path.join(__dirname, 'preload.js') },
   });
   win.once('ready-to-show', () => { if (maximized) win.maximize(); win.show(); });
   win.on('close', onClose);
@@ -114,8 +119,21 @@ async function open() {
   win.webContents.session.setPermissionRequestHandler((contents, permission, answer, details) => {
     answer(ours(details.requestingUrl) && ['clipboard-sanitized-write', 'fullscreen'].includes(permission));
   });
+  win.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) web.place(null); });
+  hasWeb = !await answers(`${PAGE}/`) && await web.start(win); // when Lufas already runs, it has a Chrome
   await show();
 }
+
+// Only the page of Lufas may move the browser, not an artifact or app inside it.
+const fromPage = event => Boolean(win) && event.senderFrame === win.webContents.mainFrame && ours(event.senderFrame.url);
+ipcMain.handle('browser:ready', event => fromPage(event) && hasWeb);
+ipcMain.handle('browser:picture', (event, id) => fromPage(event) && hasWeb ? web.picture(String(id)) : '');
+ipcMain.on('browser:place', (event, where) => {
+  if (!fromPage(event) || !hasWeb) return;
+  const zoom = win.webContents.getZoomFactor();
+  const [x, y, width, height] = [where?.x, where?.y, where?.width, where?.height].map(n => Math.round(Number(n) * zoom));
+  web.place(where && width > 0 && height > 0 && x >= 0 && y >= 0 ? { id: String(where.id), x, y, width, height } : null);
+});
 
 async function show() {
   await win.loadFile(path.join(__dirname, 'starting.html'));
@@ -195,6 +213,9 @@ function makeShortcut() {
 
 app.setAppUserModelId(ID);
 app.setPath('userData', path.join(DATA, 'desktop'));
+// Chromium picks a free port. Only browser.js uses it: see there.
+app.commandLine.appendSwitch('remote-debugging-port', '0');
+app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
 if (process.argv.includes('--make-shortcut')) app.whenReady().then(makeShortcut);
 else if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -202,6 +223,10 @@ else {
   app.on('window-all-closed', async () => {
     if (!closing) { closing = true; await stopAll(); } // the page closed itself, so onClose did not run
     app.quit();
+  });
+  web = browser.create({
+    port: BROWSER_PORT, partition: 'lufas-browser', blockedPorts: [PAGE, ENGINE].map(url => Number(new URL(url).port)),
+    onUser: () => win?.webContents.send('browser:user'),
   });
   app.whenReady().then(() => { Menu.setApplicationMenu(menu()); return open(); });
 }
