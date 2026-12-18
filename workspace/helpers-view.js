@@ -158,7 +158,7 @@ const answerNode = (kind, title, body, ...buttons) => el('div', { className: 're
   el('details', { className: 'step', open: true }, el('summary', {}, el('b', { textContent: WORDS[kind].name }), ` ${title}`), el('div', { className: 'body' }, ...body)),
   el('div', { className: 'acts' }, ...buttons));
 const sitesText = n => n ? `read ${n} ${n === 1 ? 'website' : 'websites'}` : 'opened no website, so check this yourself';
-function reportNode({ text, metadata: { helper, id, sites } }) {
+function reportNode({ text, metadata: { helper, id, sites, auto, again } }) {
   if (helper === 'notes') return el('div', { className: 'report' }, el('p', { className: 'meta note', textContent: 'Project notes saved. New chats in this folder read them first.' }),
     el('div', { className: 'acts' }, mini('Read them', openNotes), mini('New chat', () => newSession(chat.dir)), openButton(helper, id)));
   const answer = text.slice(text.indexOf('\n')).trim(), open = openButton(helper, id);
@@ -170,7 +170,8 @@ function reportNode({ text, metadata: { helper, id, sites } }) {
       wrong ? mini('Ask AI to replace them', () => sendText('Replace the photos that the photo check called wrong. Leave the others as they are.'), true) : '');
   }
   const broken = results.filter(r => r.kind === 'BROKEN').length;
-  const title = broken ? `${broken} ${broken === 1 ? 'problem' : 'problems'} found` : results.some(r => r.kind === 'WORKS') ? 'No problems found' : 'Report';
+  if (again) return answerNode(helper, 'Still broken. The AI tries once more', [checkList(results), rest ? markdown(rest) : ''], open);
+  const title = auto && broken ? 'Not fixed' : auto && !results.some(r => r.kind === 'WORKS') ? 'Could not be checked' : auto ? 'The tester saw it working' : broken ? `${broken} ${broken === 1 ? 'problem' : 'problems'} found` : results.some(r => r.kind === 'WORKS') ? 'No problems found' : 'Report';
   return answerNode(helper, title, [results.length ? checkList(results) : '', rest ? markdown(rest) : ''], open,
     broken ? mini('Ask AI to fix it', () => sendText('Fix what the tester found. Then check it yourself.'), true) : '');
 }
@@ -186,11 +187,12 @@ function taskNode({ state }) {
 }
 
 // The first lines of a helper's own chat: who started it, and what it was given.
-function headNode(kind, { copy, used } = {}, given = '') {
+function headNode(kind, { copy, used, auto } = {}, given = '') {
   const back = mini('Back to your chat', () => openSession(chat.dir, chat.helper.of));
   const limit = 'It cannot change your files.';
   const words = kind === 'notes' ? `A second AI writes the project notes here. It has a copy of your chat. ${limit}` : kind === 'photos' ? `A second AI looks at each photo here and compares it with the words of its row. It does not know your chat. ${limit}` : kind === 'research'
     ? (given ? `A second AI looks this up for you. It knows only your question and your last messages. ${limit}` : `Your AI started this research and wrote the question below. ${limit}`)
+    : auto ? `A second AI tests here what you reported. It got the page and your words, not what the AI said about it. ${limit}`
     : copy ? `A second AI tests your app here. It has a copy of your chat. ${limit}` : `A second AI tests your app here. Your chat is ${used}% full, so it got a short version. ${limit}`;
   const show = copy && mini('Show the copied chat', () => {
     show.textContent = $('messages').classList.toggle('showCopied') ? 'Hide the copied chat' : 'Show the copied chat';
@@ -200,7 +202,7 @@ function headNode(kind, { copy, used } = {}, given = '') {
     given && !copy ? el('details', { className: 'step' }, el('summary', {}, el('b', { textContent: 'What it got' })), el('div', { className: 'body' }, el('pre', { textContent: given }))) : '',
     el('div', { className: 'acts' }, back, show || ''));
 }
-const helperNode = part => part.metadata.note === 'report' ? reportNode(part) : part.metadata.note === 'brief' ? headNode(part.metadata.helper, part.metadata, part.text) : null;
+const helperNode = part => part.metadata.note === 'start' ? el('p', { className: 'meta note', textContent: 'You reported a problem, so a second AI tests it.' }) : part.metadata.note === 'report' ? reportNode(part) : part.metadata.note === 'brief' ? headNode(part.metadata.helper, part.metadata, part.text) : null;
 
 // True when the last answer made something new, or changed several files. Then testing it is useful.
 const CODE = /\.(?:html?|css|jsx?|mjs|cjs|tsx?|vue|svelte|py|ps1|cs|java|go|rs|php)$/i;
@@ -227,7 +229,7 @@ function drawHelpers() {
     // Under "/test" or "/research": what the helper is doing. Its answer comes as a message of its own.
     const reported = new Set(all.map(m => helperPart(m, 'report')?.metadata.id).filter(Boolean));
     for (const m of chat.helper ? [] : all) {
-      const { id, helper: kind } = helperPart(m, 'start')?.metadata || {};
+      const { id, helper: kind, auto } = helperPart(m, 'start')?.metadata || {};
       if (!id) continue;
       const state = reported.has(id) ? 'done' : now?.id !== id ? 'old' : now.busy ? 'working' : now.done || 'ending';
       if (m.helperState === state) continue;
@@ -235,7 +237,7 @@ function drawHelpers() {
       m.helperNode?.remove();
       m.helperNode = null;
       if (state === 'done') continue;
-      const text = WORDS[kind][state] || (state === 'ending' ? `${WORDS[kind].name} is done. The answer comes in a moment.` : `${WORDS[kind].name} ended without an answer. Its chat may show why.`);
+      const text = auto && state === 'working' ? 'Testing what you reported… The report comes here when it is done.' : WORDS[kind][state] || (state === 'ending' ? `${WORDS[kind].name} is done. The answer comes in a moment.` : `${WORDS[kind].name} ended without an answer. Its chat may show why.`);
       m.node.after(m.helperNode = el('div', { className: 'helperNow' }, el('p', { className: `meta${state === 'working' ? ' live' : ''}`, textContent: text }), el('div', { className: 'acts' }, openButton(kind, id), state === 'working' ? stopButton(kind, id) : '')));
     }
 

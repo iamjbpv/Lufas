@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const artifacts = require('./artifacts.js');
+const { partIn, sheetFor } = require('./photo-part.js');
 
 const PHOTO = ' For a picture, video or sound, write the full path of its file, such as <img src="C:/folder/photo.jpg"> or <video src="C:/folder/clip.mp4" controls>. Never a short path, and never base64';
 const text = description => ({ type: 'string', description });
@@ -299,7 +300,7 @@ async function call(name, input) {
   const found = artifacts.readFrame(meta.id, meta.version, input.frame);
   if (found === null) throw new Error(`There is no filled frame with item id "${input.frame}".`);
   // The photo checker can only open this address. Without it, an AI gave it the files on the disk, which it cannot see.
-  const sheet = photosIn(found).size ? `\n\n(To have its photos checked, call task with subagent_type "photos" and give it this photo sheet: ${SHEET}${meta.id}/${meta.version}${input.frame ? `/${input.frame}` : ''} . It cannot open files.)` : '';
+  const sheet = photosIn(found).size ? `\n\n(To have its photos checked, call task with subagent_type "photos" and give it this photo sheet${partIn(input.find) ? ` of only ${partIn(input.find)}` : ''}: ${sheetFor(`${SHEET}${meta.id}/${meta.version}${input.frame ? `/${input.frame}` : ''}`, partIn(input.find))} . It cannot open files.)` : '';
   const html = partOf(artifacts.withPaths(artifacts.shorten(found)), input) + sheet;
   const notes = meta.kind === 'board' ? [] : board.items.filter(i => i.id !== 'main');
   return notes.length ? `${html}\n\n(End of the page. The user put these beside it on the canvas. They are not part of the HTML:)\n${describe(notes)}` : html;

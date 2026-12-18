@@ -931,6 +931,11 @@ function drawMeta() {
     if (since.some(gotHelp) && !gotHelp(turns[n + 1]) && !since.some(b => b.replies.some(m => [...m.parts.values()].some(e => savedSomething(e.data))))) {
       last.metaNode.append(el('span', { className: 'nothing', textContent: 'Nothing was changed. The AI got stuck and saved no file or artifact, whatever it says here.' }));
     }
+    // The tester said it is still broken, and then the AI changed nothing.
+    const retried = turns.slice(0, n + 1).findLastIndex(b => textOfMessage(b.asked) || has(b.asked, p => p.metadata?.again));
+    if (has(turns[retried]?.asked, p => p.metadata?.again) && !gotHelp(turns[n + 1]) && !turns.slice(retried, n + 1).some(b => b.replies.some(m => [...m.parts.values()].some(e => savedSomething(e.data))))) {
+      last.metaNode.append(el('span', { className: 'nothing', textContent: 'Not fixed. The AI changed nothing after the test, whatever it says here.' }));
+    }
     if (last.info.error?.name === 'MessageAbortedError' && !gotHelp(turns[n + 1]) && t.replies.reduce((n, m) => n + [...m.parts.values()].filter(e => refused(e.data)).length, 0) >= 3) {
       last.metaNode.className = 'meta cut';
       last.metaNode.textContent = 'Stopped, because the AI kept trying a step that does not work.';

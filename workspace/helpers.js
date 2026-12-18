@@ -1,5 +1,6 @@
 // The helpers: a second AI that does one job for a chat, in its own chat, and brings back a short answer.
-// - tester: tries what the chat made. Only the user starts it, with /test or the Test it button.
+// - tester: tries what the chat made. The user starts it with /test or the Test it button. Lufas starts it when the user
+//   reported a problem and the AI changed something for it: see auto-test.js.
 // - research: looks something up on the web. The user starts it with /research, or the AI does, with opencode's own
 //   "task" tool. opencode runs that kind itself, and its chat has a parentID.
 // - photos: looks at the photos of an artifact and says which do not show what their row names. The AI starts it after
@@ -12,6 +13,8 @@
 const path = require('path');
 const artifacts = require('./artifacts.js');
 const notesStore = require('./notes-store.js');
+const { partIn, sheetFor } = require('./photo-part.js');
+const autoTest = require('./auto-test.js');
 
 const KINDS = {
   tester: { name: 'Tester', command: '/test' },
@@ -21,6 +24,7 @@ const KINDS = {
 };
 const FULL_COPY = 0.5; // a fuller chat is not copied: the tester would start with little memory left
 const LONGEST = 4000; // characters of the report
+const FRESH = 10 * 60000; // ms. After a longer time, such as a night, the AI does not go on by itself
 const SETTLE = 3000; // ms. The plugins may send an AI on right after it stops: see loop-stop.js and tool-text.js
 
 // opencode names the chat of a task "... (@photos subagent)".
@@ -93,10 +97,24 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
 
   // Each makes the chat of its helper, and gives what it has to know: { id, title, brief, ask, extra }.
   const prepare = {
-    async tester({ dir, chat, ask, model, messages }) {
+    async tester({ dir, chat, ask, model, messages, auto }) {
       const what = target(messages, ask, { isAppPort, artifactPort });
       if (!what) fail('There is nothing to test in this chat yet. Make an app or a page first.');
       if (what.port && !(await listening()).has(what.port)) fail(`The app on port ${what.port} is not running. Start it in the Running App tab, then test again.`);
+      // It does not get what the other AI said about it: that it is fixed is just what has to be found out.
+      if (auto) return {
+        id: (await call('/session', dir, {})).id, title: ask, ask, extra: { auto },
+        brief: `you are now the tester. The user reported a problem, in their own words below. Another AI changed something for it. Find out whether the problem is gone.
+
+Test this: ${what.url}${what.title ? ` ("${what.title}")` : ''}
+
+This is a small test, so about 12 steps, and only this problem:
+- Do what the user did, with real clicks (browser_click). Do not use browser_evaluate for the clicks.
+- After each click, take a browser_snapshot or a screenshot, and compare what you see with what you clicked and with what the user expects.
+- Do it in at least three places: not only the first item, but also the second one and one in another part of the page. If different clicks show the same thing, it is broken.
+- Write WORKS only for what you saw with your own eyes. If you could not see it, write NOT CHECKED.
+End with the report.`,
+      };
       const used = await memoryUsed(messages, model, dir), copy = used < FULL_COPY;
       return {
         id: (copy ? await call(`/session/${chat}/fork`, dir, {}) : await call('/session', dir, {})).id,
@@ -116,8 +134,8 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
         .map(p => /Artifact id: ([a-z0-9-]+)\s*$/.exec(p.state.output || '')?.[1]).filter(Boolean);
       const all = artifacts.list(), page = ids.reverse().map(id => all.find(a => a.id === id)).find(a => a && a.kind !== 'plan');
       if (!page) fail('There is no artifact in this chat yet, so there are no photos to check.');
-      const sheet = `http://127.0.0.1:${artifactPort}/photos/${page.id}/${page.version}`;
-      const sheets = page.kind === 'board' ? artifacts.readBoard(page.id, page.version).items.filter(i => i.type === 'frame' && i.filled).map(f => `${f.title}: ${sheet}/${f.id}`) : [sheet];
+      const sheet = `http://127.0.0.1:${artifactPort}/photos/${page.id}/${page.version}`, part = partIn(ask);
+      const sheets = page.kind === 'board' ? artifacts.readBoard(page.id, page.version).items.filter(i => i.type === 'frame' && i.filled).map(f => `${f.title}: ${sheetFor(`${sheet}/${f.id}`, part)}`) : [sheetFor(sheet, part)];
       return {
         id: (await call('/session', dir, {})).id, title: page.title, ask: ask || 'Check whether each photo shows what its row names.', extra: {},
         brief: `check the photos of the page "${page.title}". The photo sheet${sheets.length > 1 ? 's, one for each screen' : ''}:\n${sheets.join('\n')}`,
@@ -142,7 +160,8 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
     },
   };
 
-  async function start({ kind, dir, chat = '', ask = '', model }) {
+  // auto: which test this is for one report of the user, when Lufas starts it itself.
+  async function start({ kind, dir, chat = '', ask = '', model }, auto = 0) {
     if (!Object.hasOwn(KINDS, kind) || !folders().includes(dir) || !/^[A-Za-z0-9_]*$/.test(chat) || typeof ask !== 'string' || typeof model?.providerID !== 'string' || typeof model?.modelID !== 'string') fail('Not understood');
     ask = ask.trim();
     if (kind === 'research' && !ask) fail('Write what to look up behind /research.');
@@ -159,15 +178,16 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
       if (await busy(chat, dir)) fail(`The AI is still working. Wait until it is done, or press Stop. Then type ${KINDS[kind].command} again.`);
       for (const s of await helpersOf(chat, dir)) if (!s.metadata.done && await busy(s.id, dir)) fail('A helper is already working for this chat. Wait until it is done, or stop it.');
       const messages = await call(`/session/${chat}/message`, dir);
-      const job = await prepare[kind]({ dir, chat, ask, model, messages });
+      const job = await prepare[kind]({ dir, chat, ask, model, messages, auto });
       id = job.id;
-      await call(`/session/${id}`, dir, { title: `${KINDS[kind].name}: ${job.title.length > 60 ? `${job.title.slice(0, 59).trimEnd()}…` : job.title}`, metadata: { helper: kind, of: chat } }, 'PATCH');
+      await call(`/session/${id}`, dir, { title: `${KINDS[kind].name}: ${job.title.length > 60 ? `${job.title.slice(0, 59).trimEnd()}…` : job.title}`, metadata: { helper: kind, of: chat, ...(auto && { auto }) } }, 'PATCH');
       await call(`/session/${id}/prompt_async`, dir, { model, agent: kind, parts: [
         { type: 'text', synthetic: true, text: `Lufas ${kind}: ${job.brief}`, metadata: { helper: kind, note: 'brief', ...job.extra } },
         { type: 'text', text: job.ask },
       ] });
       // The user's own chat shows that a helper was started. noReply: its AI does not answer this.
-      await tell(chat, dir, { text: `${KINDS[kind].command} ${ask}`.trim(), metadata: { helper: kind, note: 'start', id } }, model);
+      await tell(chat, dir, auto ? { synthetic: true, text: 'Lufas tester: a second AI now tests what the user reported.', metadata: { helper: kind, note: 'start', id, auto } }
+        : { text: `${KINDS[kind].command} ${ask}`.trim(), metadata: { helper: kind, note: 'start', id } }, model);
       return { id, chat };
     } catch (error) {
       if (id) { await call(`/session/${id}/abort`, dir, {}).catch(() => {}); await finish(id, kind, chat, dir, 'failed').catch(() => {}); }
@@ -176,9 +196,10 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
   }
 
   // Adds a message to the user's chat, with the model and role it already had.
-  async function tell(chat, dir, part, model) {
+  // go: its AI answers this message.
+  async function tell(chat, dir, part, model, go) {
     const last = (await call(`/session/${chat}/message`, dir)).map(m => m.info).filter(i => i.role === 'user').pop();
-    await call(`/session/${chat}/message`, dir, { noReply: true, ...(last ? { model: last.model, agent: last.agent } : { model }), parts: [{ type: 'text', ...part }] });
+    await call(`/session/${chat}/${go ? 'prompt_async' : 'message'}`, dir, { ...(!go && { noReply: true }), ...(last ? { model: last.model, agent: last.agent } : { model }), parts: [{ type: 'text', ...part }] });
   }
   const finish = (id, kind, chat, dir, done) => call(`/session/${id}`, dir, { metadata: { helper: kind, of: chat, done } }, 'PATCH');
 
@@ -194,7 +215,7 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
     try {
       const { metadata } = await call(`/session/${id}`, dir);
       if (!KINDS[metadata?.helper] || metadata.done || starting.has(metadata.of)) return;
-      const { helper: kind, of: chat } = metadata;
+      const { helper: kind, of: chat, auto } = metadata;
       let messages = [];
       const ended = async () => {
         if (await busy(id, dir)) return null;
@@ -216,16 +237,35 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
         notesStore.save(dir, notes, 'helper');
         return await tell(chat, dir, { synthetic: true, metadata: { helper: kind, note: 'report', id }, text: 'Lufas notes: the project notes of this folder were saved.' });
       }
+      if (auto) {
+        const broken = autoTest.brokenLines(report).length > 0;
+        const again = broken && Date.now() - last.info.time.completed < FRESH && !(await call(`/session/${chat}`, dir)).revert && autoTest.mayRetry(await call(`/session/${chat}/message`, dir), id, auto);
+        const first = again ? 'a second AI tested the problem that the user reported, and it is NOT fixed yet. Your last fix did not work, so do not defend it. Read the code that does this again, step by step, find the real cause and fix it now. Then say in one or two sentences what you changed, not that it works: it is tested again after you. The report:'
+          : broken ? 'a second AI tested the problem that the user reported. It is NOT fixed. Its report, in its own words:' : 'a second AI tested the problem that the user reported. Its report, in its own words:';
+        return await tell(chat, dir, { synthetic: true, metadata: { helper: kind, note: 'report', id, auto, ...(again && { again }) }, text: `Lufas tester: ${first}\n\n${cut(report, LONGEST)}` }, null, again);
+      }
       await tell(chat, dir, { synthetic: true, metadata: { helper: kind, note: 'report', id, ...(kind === 'research' && { sites: sitesOf(messages) }) }, text: `Lufas ${kind}: ${ARRIVES[kind]}\n\n${cut(report, LONGEST)}` });
     } finally { delivering.delete(id); }
   }
 
+  // The user reported a problem and the AI is done with it: then a test starts by itself.
+  async function autoStart(chat, dir) {
+    const read = () => call(`/session/${chat}/message`, dir), before = await read();
+    if (!autoTest.due(before)) return;
+    await new Promise(done => setTimeout(done, SETTLE));
+    if (starting.has(chat) || await busy(chat, dir)) return; // a plugin or the user sent it on
+    const messages = await read(), job = autoTest.due(messages), session = await call(`/session/${chat}`, dir);
+    if (!job || messages.at(-1).info.id !== before.at(-1).info.id || session.revert || session.parentID || kindOf(session)) return;
+    await start({ kind: 'tester', dir: folders().find(f => f.toLowerCase() === dir.toLowerCase()), chat, ask: job.ask, model: job.model }, job.round);
+  }
+
   return {
-    start, kindOf,
+    start: ask => start(ask), kindOf,
     // A chat stopped working. It may be a helper, or a chat that an answer is waiting for.
     async ended(id, dir) {
       await deliver(id, dir);
       for (const s of await helpersOf(id, dir)) if (!s.metadata.done) await deliver(s.id, dir);
+      await autoStart(id, dir);
     },
     // The newest helper of each chat, for the list. One that ended while Lufas was closed still delivers its answer.
     newest(all, status, dir) {

@@ -289,7 +289,7 @@ const artifactServer = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     return res.end(fs.readFileSync(GLB_FILE));
   }
-  const match = /^\/(view|page|save|photos)\/([a-z0-9-]+)\/(\d{1,6})(?:\/([a-z0-9-]{1,40}))?(?:(?<=^\/photos\/.*)\?from=\d{1,4})?$/.exec(req.url);
+  const match = /^\/(view|page|save|photos)\/([a-z0-9-]+)\/(\d{1,6})(?:\/([a-z0-9-]{1,40}))?(?:(?<=^\/photos\/.*)\?(?:from=\d{1,4}|only=[^&#\s]{1,120}(?:&from=\d{1,4})?))?$/.exec(req.url);
   const html = req.method === 'GET' && req.headers.host === `127.0.0.1:${ARTIFACT_PORT}` && match
     ? (match[1] === 'view' ? artifacts.readMeta(match[2]) : artifacts.readFrame(match[2], Number(match[3]), match[4])) : null;
   if (html === null) {

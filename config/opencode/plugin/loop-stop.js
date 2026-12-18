@@ -10,13 +10,16 @@
 // chat ran such a command 140 times after its memory was summarized, each time a little different.
 // Almost the same reading command on the same page or file is a loop even when nothing was changed yet: the same chat did
 // it 40 times more before its first change. Advice at 10 and 18, refused after 25.
-// The counting starts again when the user writes something.
+// The same key or click again and again with the same answer is a loop as well: one chat pressed Escape 50 times. Advice
+// at 5, refused after 8, until the AI looks at the page or does something else.
+// The counting starts again when the user writes something, or when the tester says that a problem is still there.
 const ADVICE = 3, STOP = 5, REFUSE = 7, SAME = 6, END = 3; // END: refused steps before the chat is stopped
 const LOOK_ADVICE = [20, 30], LOOK_STOP = 40, LOOK_REFUSE = 50; // steps that only look or read, in a row after a change
 const AGAIN_ADVICE = [10, 18], AGAIN_REFUSE = 25; // almost the same reading command, since the last change
 const AGAIN = 'commands that read the same thing';
+const ROW_ADVICE = 5, ROW_REFUSE = 8, IN_A_ROW = 'times in a row'; // the same key press or click
 const REFUSED = 'Lufas refused this step', TOO_MANY = 'checks in a row without a change';
-const HELP = 'Lufas help:', REPORT = 'Lufas report:'; // chat.js knows these too
+const HELP = 'Lufas help:', REPORT = 'Lufas report:', TESTED = 'Lufas tester:'; // chat.js and helpers.js know these too
 const begins = (message, mark) => message.info.role === 'user' && message.parts.some(p => p.type === 'text' && p.synthetic && p.text.startsWith(mark));
 const ownText = ({ info, parts }) => info.role !== 'user' ? '' : parts.filter(p => p.type === 'text' && !p.synthetic).map(p => p.text).join('\n').trim();
 
@@ -66,15 +69,17 @@ function reading(tool, input = {}) {
 }
 const alikeIn = (list, now) => list.filter(one => one.target === now.target && overlap(one.words, now.words) >= (now.target ? 0.5 : 0.8)).length;
 
+// A step that does something in the browser, such as a key or a click. Looking has rules of its own.
+const acts = tool => tool.startsWith('browser_') && !READS.includes(tool) && tool !== 'browser_take_screenshot';
 const keyOf = (tool, input) => `${tool}${JSON.stringify(input, Object.keys(input || {}).sort())}`;
 
 // Goes through the chat and gives each failure its number. Returns the failures, and how often each answer was the same.
 function count(messages, note) {
-  let fails = [], reads = new Map(), looks = { on: false, n: 0, refused: 0 }, again = { list: [], refused: 0 };
+  let fails = [], reads = new Map(), looks = { on: false, n: 0, refused: 0 }, again = { list: [], refused: 0 }, row = { key: '', n: 0, refused: 0 };
   for (const { info, parts } of messages) {
     if (info.role === 'user') {
       // Only after a change: an AI that looks something up on websites may take as many steps as it needs.
-      if (ownText({ info, parts }) || begins({ info, parts }, HELP)) { fails = []; reads = new Map(); looks = { on: !ownText({ info, parts }), n: 0, refused: 0 }; again = { list: [], refused: 0 }; }
+      if (ownText({ info, parts }) || begins({ info, parts }, HELP) || begins({ info, parts }, TESTED)) { fails = []; reads = new Map(); looks = { on: !ownText({ info, parts }), n: 0, refused: 0 }; again = { list: [], refused: 0 }; row = { key: '', n: 0, refused: 0 }; }
       continue;
     }
     for (const part of parts) {
@@ -83,6 +88,12 @@ function count(messages, note) {
       if (/aborted/i.test(state.error || '')) continue; // the user pressed Stop
       if (String(state.error).includes(TOO_MANY)) { looks.refused++; continue; }
       if (String(state.error).includes(AGAIN)) { again.refused++; continue; }
+      if (String(state.error).includes(IN_A_ROW)) { row.refused++; continue; }
+      if (acts(tool) && state.status === 'completed') {
+        const key = keyOf(tool, state.input), output = String(state.output).replace(/\d{4}-\d\d-\d\dT[\w.-]+/g, ''); // names of saved files hold the time
+        row = { key, output, n: row.key === key && row.output === output ? row.n + 1 : 1, refused: 0 };
+        if (row.n === ROW_ADVICE) note(part, `\n\n[Lufas: you did exactly this ${row.n} ${IN_A_ROW}, with the same result. Doing it again changes nothing. Look at the page, or go on with the next thing.]`);
+      } else row = { key: '', n: 0, refused: 0 };
       const now = state.status === 'completed' && reading(tool, state.input);
       if (state.status === 'completed' && CHANGES.includes(tool)) again = { list: [], refused: 0 };
       else if (now) {
@@ -118,7 +129,7 @@ function count(messages, note) {
       if (n >= ADVICE && !refused) note(part, advice(tool, n));
     }
   }
-  return { fails, reads, looks, again };
+  return { fails, reads, looks, again, row };
 }
 
 const short = (value, size) => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > size ? `${text.slice(0, size)}…` : text; };
@@ -188,10 +199,10 @@ export const LoopStop = async ({ client, directory }) => ({
   },
   'tool.execute.before': async ({ tool, sessionID }, { args }) => {
     const chat = { path: { id: sessionID }, query: { directory } };
-    let data = [], fails = [], reads = new Map(), looks = { n: 0 }, again = { list: [], refused: 0 };
+    let data = [], fails = [], reads = new Map(), looks = { n: 0 }, again = { list: [], refused: 0 }, row = { key: '' };
     try {
       ({ data } = await client.session.messages(chat));
-      ({ fails, reads, looks, again } = count(data, () => {}));
+      ({ fails, reads, looks, again, row } = count(data, () => {}));
     } catch { return; } // when it cannot tell, the step runs as usual
     const asked = data.findLastIndex(m => m.info.role === 'user');
 
@@ -219,6 +230,10 @@ export const LoopStop = async ({ client, directory }) => ({
     if (asked >= 0 && begins(data[asked], REPORT)) {
       if (toolParts(data.slice(asked)).filter(p => String(p.state.error).includes(REFUSED)).length >= END - 1) end();
       throw new Error(`${REFUSED}, because this attempt has ended. Answer the user in words now, without tools.`);
+    }
+    if (acts(tool) && row.n >= ROW_REFUSE && row.key === keyOf(tool, args)) {
+      if (row.refused >= END - 1) end(row.output);
+      throw new Error(`${REFUSED}, because you already did exactly this ${row.n} ${IN_A_ROW}, with the same result. Take a browser_snapshot to see how the page is now, go on with the next thing, or answer the user in plain words.`);
     }
     if (onlyReads(tool, args) && looks.n >= LOOK_REFUSE) {
       if (looks.refused >= END - 1) end(`${looks.n} ${TOO_MANY}`);
