@@ -15,6 +15,7 @@ const userApps = require('./apps.js');
 const chatModels = require('./chatmodels.js');
 const online = require('./online.js');
 const helperChats = require('./helpers.js');
+const undoStore = require('./undo-store.js');
 
 const PORT = Number(process.env.PORT) || 5161;
 const ARTIFACT_PORT = Number(process.env.ARTIFACT_PORT) || 5162; // a separate address, so artifacts stay apart from this page
@@ -41,6 +42,7 @@ const FILES = {
   '/sidebar.js': ['sidebar.js', 'text/javascript; charset=utf-8'],
   '/attach.js': ['attach.js', 'text/javascript; charset=utf-8'],
   '/helpers-view.js': ['helpers-view.js', 'text/javascript; charset=utf-8'],
+  '/undo-view.js': ['undo-view.js', 'text/javascript; charset=utf-8'],
   '/auto.js': ['auto.js', 'text/javascript; charset=utf-8'],
   '/make3d.js': ['make3d.js', 'text/javascript; charset=utf-8'],
   '/add-model.js': ['add-model.js', 'text/javascript; charset=utf-8'],
@@ -566,6 +568,35 @@ function fromUser(req) {
   return !browser.state().tabs.some(tab => page.test(tab.url));
 }
 
+// Undo and Redo of the files that the AI changed (undo-store.js). The engine folds the undone messages away, and
+// deletes them when the user sends the next message.
+async function undoRequest(req, res, url, kind) {
+  const post = req.method === 'POST';
+  if (post && !fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  let ask;
+  try { ask = post ? JSON.parse(await readBody(req)) : Object.fromEntries(url.searchParams); } catch { return sendJson(res, 400, { error: 'Not understood' }); }
+  const dir = readFolders().find(f => f.toLowerCase() === String(ask.dir || '').toLowerCase()), chat = /^ses_\w+$/.test(ask.chat || '') ? ask.chat : '';
+  if (!dir || !chat) return sendJson(res, 400, { error: 'Unknown chat' });
+  try {
+    const session = await opencode(`/session/${chat}`, dir);
+    let redo = undoStore.redoOf(chat);
+    if (redo && session.revert?.messageID !== redo.from) { undoStore.forget(chat); redo = null; } // a new message came after the undo
+    if (!post) return sendJson(res, 200, { turns: undoStore.turns(chat).map(t => ({ turn: t.turn, files: t.files.length })), redo: redo && { from: redo.from, files: redo.files.length } });
+    const status = await opencode('/session/status', dir);
+    if (status[chat] && status[chat].type !== 'idle') return sendJson(res, 409, { error: 'The AI is still working. Wait until it is done, or press Stop.' });
+    if (kind === 'redo') {
+      const done = undoStore.redo(chat);
+      await opencode(`/session/${chat}/unrevert`, dir, {});
+      return sendJson(res, 200, done);
+    }
+    if (!/^msg_\w+$/.test(ask.from || '')) return sendJson(res, 400, { error: 'Unknown message' });
+    if (!ask.go) { const plan = undoStore.plan(chat, ask.from); return sendJson(res, 200, { ...plan, back: plan.back.map(e => e.file) }); }
+    const done = undoStore.undo(chat, ask.from);
+    try { await opencode(`/session/${chat}/revert`, dir, { messageID: ask.from }); } catch (error) { undoStore.redo(chat); throw error; } // all or nothing
+    sendJson(res, 200, done);
+  } catch (error) { if (!res.headersSent) sendJson(res, 500, { error: error.message }); }
+}
+
 // Starts a helper for a chat: /test or /research. Only this page may send it.
 async function startHelper(req, res) {
   if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
@@ -747,6 +778,7 @@ const server = http.createServer(async (req, res) => {
     const action = /^\/api\/3d\/(key|forget-key|confirm)$/.exec(route);
     if (req.method === 'POST' && action) return await tripo3d(req, res, action[1]);
     if (req.method === 'POST' && route === '/api/helper') return await startHelper(req, res);
+    if (route === '/api/undo' || route === '/api/redo') return await undoRequest(req, res, url, route.slice(5));
     if (req.method === 'POST' && route === '/api/prepare') return await prepareModel(req, res);
     const folderAction = { '/api/folders': 'add', '/api/folders/remove': 'remove', '/api/folders/new': 'new', '/api/browse': 'browse' }[route];
     if (req.method === 'POST' && folderAction) return await folderRequest(req, res, folderAction);

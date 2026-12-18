@@ -87,6 +87,11 @@ OpenCode is made for any model. Small models on a PC need more help, so Lufas ad
 | `own-files.js` | Keeps the AI out of the program of Lufas and the saved artifacts, and says which tool to use instead |
 | `summary-loop.js` | Pauses the AI when its memory is full again right after a summary |
 | `tool-text.js` | Lets the AI try again when it wrote a tool call as normal text |
+| `undo.js` | Saves each file just before the AI writes, edits or downloads it, for the Undo button (`workspace/undo-store.js`). OpenCode's own undo only works in git folders. It also sends picture downloads by command to `files_download` |
+
+**Undo** under an answer puts the files back as they were before it, after the user sees the list, and folds that part of the chat away. Redo stays until the next message. A file that changed after the AI's answer is left alone. Changes made by commands are not kept.
+
+**Downloads** go through `files_download` (`workspace/file-tools.js`): 4 at a time, each picture checked, the same file only once, waiting when a site says "too many requests", and Wikimedia addresses changed to a width that Wikimedia makes. After a page is saved, the AI is told when two names show the same photo, or when a .jpg is no picture.
 
 The AI also gets to see every screenshot it takes (`workspace/browser-tools.js`), a screenshot may take 20 seconds (`workspace/browser-page.js`), and an artifact can play videos and sounds from this PC, up to 300 MB each.
 

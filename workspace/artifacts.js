@@ -167,6 +167,32 @@ function lostFiles(html) {
   return [...new Set(named)].filter(name => !have.has(name.toLowerCase()));
 }
 
+// Photos that look wrong in a saved page, found without looking at them: the same picture under two names, which the
+// AI often saves for two places when a download goes wrong, and files with a picture name that are no picture, such
+// as an error page that was saved instead of the photo. Whether a photo shows the right place needs eyes.
+// given: what the AI sent. Photos with a full path are already one kept picture in html, so their names are only there.
+function photoProblems(html, given = '') {
+  const used = new Map(); // kept picture or content -> the names the page shows it under
+  const add = (kept, name) => { if (!used.has(kept)) used.set(kept, new Set()); used.get(kept).add(path.basename(name).toLowerCase()); };
+  for (const [file] of given.matchAll(new RegExp(`[a-z]:[\\\\/][^"'\`<>|*?\\r\\n]*?\\.(?:${IMAGES})(?=["'\`)\\s?#])`, 'gi'))) {
+    try { const bytes = fs.readFileSync(file.replace(/^file:\/+/, '')), type = pictureType(bytes); if (type) add(keepPicture(bytes, type).slice(8), file); } catch {}
+  }
+  for (const [, name] of html.matchAll(PICTURE)) add(name, cameFrom(name) || name);
+  const broken = [];
+  for (const id of new Set([...html.matchAll(FOLDER_NAME)].map(m => m[1]))) {
+    const list = readFolder(id) || {}, from = cameFrom(id);
+    for (const [name, kept] of Object.entries(list)) if (kept.startsWith('picture:') && html.includes(path.basename(name))) add(kept.slice(8), name);
+    if (!from) continue;
+    const named = [...html.matchAll(new RegExp(`([^"'\`\n/\\:<>$]+\.(?:${IMAGES}))(?=["'\`])`, 'gi'))].map(m => m[1]);
+    for (const name of new Set(named)) {
+      if (Object.keys(list).some(k => path.basename(k).toLowerCase() === name.toLowerCase())) continue;
+      try { if (!pictureType(fs.readFileSync(path.join(from, name)).subarray(0, 16))) broken.push(name); } catch {} // a missing file is told elsewhere
+    }
+  }
+  const same = [...used.values()].filter(names => names.size > 1).map(names => [...names].map(name => path.basename(name)));
+  return { same, broken };
+}
+
 // before: the page as it was. What was already there does not stop another change.
 function checkMedia(html, before = '') {
   const now = badMedia(html), old = badMedia(before);
@@ -704,4 +730,4 @@ function modelFile(id, version) {
   return name && fs.existsSync(file(id, name)) ? file(id, name) : null;
 }
 
-module.exports = { mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, withPaths, lostFiles, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };
+module.exports = { photoProblems, mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, withPaths, lostFiles, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };

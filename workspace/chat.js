@@ -10,6 +10,7 @@ const chat = {
   loading: '',           // name of the local model that is being loaded
   helper: null,          // in the chat of a helper: { kind, of }, its kind and the chat it works for
   plan: false,           // Plan first: the AI plans and cannot change anything
+  undo: null, reverted: '', // what can be undone, and the first undone message (undo-view.js)
   models: [], installed: null, model: localStorage.model || '', pictures: [], files: [], events: null, load: 0,
 };
 const number = n => Math.round(n).toLocaleString('en-US');
@@ -60,7 +61,7 @@ function showError(message) {
 
 async function openChat(dir, id) {
   const changedFolder = dir !== chat.dir;
-  Object.assign(chat, { dir, id: id || '', busy: false, sending: false, draft: null, loading: '', retry: '', startedAt: 0, sentAt: 0, helper: null });
+  Object.assign(chat, { dir, id: id || '', busy: false, sending: false, draft: null, loading: '', retry: '', startedAt: 0, sentAt: 0, helper: null, undo: null, reverted: '' });
   $('messages').classList.remove('showCopied');
   chat.messages.clear();
   chat.requests.clear();
@@ -87,6 +88,7 @@ async function loadChat() {
     if (load !== chat.load || id !== chat.id) return;
     chat.messages.clear();
     chat.helper = session.metadata?.helper ? { kind: session.metadata.helper, of: session.metadata.of } : session.parentID ? { kind: 'research', of: session.parentID } : null;
+    chat.reverted = session.revert?.messageID || '';
     $('messages').replaceChildren();
     keepBottom(() => {
       for (const m of messages) setMessage(m.info, m.parts);
@@ -104,6 +106,7 @@ async function loadChat() {
     if (used) { chat.model = used; drawModels(); }
     drawAll();
     toBottom();
+    loadUndo();
   } catch (error) {
     if (load === chat.load) showError(error.message);
   }
@@ -211,6 +214,11 @@ function listen(again) {
     if (type === 'permission.asked') return ask(p);
     if (type === 'question.asked') return addRequest('question', p);
     if (/^(permission|question)\.(replied|rejected)$/.test(type)) { answered.add(p.requestID); return removeRequest(p.requestID); }
+    if (type === 'session.updated' && p?.info?.id === chat.id) { // Undo, Redo or the next message
+      const from = p.info.revert?.messageID || '';
+      if (from !== chat.reverted) { chat.reverted = from; loadUndo(); drawMeta(); }
+      return;
+    }
     if (p?.sessionID !== chat.id) return;
     if (type === 'session.status') setStatus(p.status);
     else if (type === 'session.idle') setStatus({ type: 'idle' });
@@ -249,7 +257,7 @@ function setStatus(status) {
   chat.busy = busy;
   chat.sentAt = 0;
   foldSoon();
-  if (finished) refreshSessions();
+  if (finished) { refreshSessions(); loadUndo(); }
   chat.retry = status.type === 'retry' ? status.message : '';
   chat.retryAt = status.type === 'retry' ? status.next : 0;
   if (chat.retry && /connect/i.test(chat.retry)) loadInstalled(); // why it cannot be reached
@@ -916,8 +924,10 @@ function drawMeta() {
       last.metaNode.textContent = 'Stopped, because the AI kept trying a step that does not work.';
       if (n === turns.length - 1) again();
     }
+    drawUndo(t, last, n, turns);
     last.node.append(last.metaNode);
   }));
+  drawReverted();
   drawHelpers();
 }
 
@@ -1051,6 +1061,7 @@ async function send(force) {
       ...pictures.map(p => ({ type: 'file', mime: 'image/png', url: p.url, filename: p.name })),
       ...ids,
     ] }, dir);
+    if (chat.id === id) chat.reverted = ''; // the engine deletes the undone messages now
     if (here()) toBottom();
     if (chat.sending === draft && !chat.busy) { chat.sentAt = Date.now(); setTimeout(drawStatus, 1600); }
   } catch (error) {

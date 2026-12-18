@@ -133,7 +133,8 @@
         "artifact_board": "deny",
         "artifact_update": "deny",
         "artifact_step": "deny",
-        "artifact_make_3d": "deny"
+        "artifact_make_3d": "deny",
+        "files_download": "deny"
       }
     },
     "tester": {
@@ -222,6 +223,15 @@
       ],
       "enabled": true,
       "timeout": 30000
+    },
+    "files": {
+      "type": "local",
+      "command": [
+        "node",
+        "{env:TINKERDECK_HOME}/workspace/file-tools.js"
+      ],
+      "enabled": true,
+      "timeout": 600000
     },
     "artifact": {
       "type": "local",

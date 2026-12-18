@@ -352,6 +352,12 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 #adderBody .size { display: flex; flex: 1 0 100%; align-items: center; gap: 10px; color: var(--dim); font-size: 13px; }
 #adderBody .size select { width: auto; min-width: 90px; height: 32px; }
 
+/* Undo and Redo */
+.undoAsk { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.undoAsk .meta:first-child { margin-top: 0; color: var(--text); }
+.undone { margin: 0 0 18px; }
+.showThinking.undoNow { color: var(--accent); font-weight: 500; }
+
 /* The helpers: tester and research */
 #composer { position: relative; }
 #commands { left: 0; bottom: calc(100% + 8px); width: min(420px, 100%); }

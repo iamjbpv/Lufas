@@ -140,9 +140,13 @@ const TOOLS = [
   },
 ];
 
+let given = ''; // what the AI sent in this call, for the photo check
 const lostNote = html => {
-  const lost = artifacts.lostFiles(html);
-  return lost.length ? `PROBLEM: these files are not in the folders that this page uses, so they will not show or play: ${lost.slice(0, 12).join(', ')}${lost.length > 12 ? ` and ${lost.length - 12} more` : ''}. Save them there, or begin them with the full path of the folder they are in, and update the artifact. ` : '';
+  const lost = artifacts.lostFiles(html), { same, broken } = artifacts.photoProblems(html, given);
+  const list = (all, most) => `${all.slice(0, most).join(', ')}${all.length > most ? ` and ${all.length - most} more` : ''}`;
+  return (lost.length ? `PROBLEM: these files are not in the folders that this page uses, so they will not show or play: ${list(lost, 12)}. Save them there, or begin them with the full path of the folder they are in, and update the artifact. ` : '')
+    + (broken.length ? `PROBLEM: these files have a picture name but are no picture, perhaps an error page was saved instead: ${list(broken, 12)}. Download them again from another address. ` : '')
+    + (same.length ? `PROBLEM: the same photo is used under different names: ${list(same.map(names => names.join(' = ')), 8)}. If they should show different things, find another photo for each and check that it shows what its place names. ` : '');
 };
 
 // Extra steps, given at the moment they matter.
@@ -227,6 +231,8 @@ async function call(name, input) {
   }
   if (name === 'guide_3d') return fs.readFileSync(path.join(__dirname, '..', 'config', 'opencode', 'guide-3d.md'), 'utf8');
   if (name === 'make_3d') return make3d(input);
+  const texts = v => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(texts) : [];
+  given = texts(input).join('\n');
   if (name === 'create') return shown(artifacts.create(input.title, input.html));
   if (name === 'board') {
     const items = list(input.items);
