@@ -98,7 +98,7 @@ async function loadChat() {
     for (const p of permissions) ask(p);
     for (const q of questions) addRequest('question', q);
     setStatus(status[id] || { type: 'idle' });
-    if (chat.helper && chat.busy) selectTab('tabBrowser'); // watch it work
+    if (chat.helper && chat.helper.kind !== 'notes' && chat.busy) selectTab('tabBrowser'); // watch it work
     // Carry on with the model this chat used last.
     const last = messages.filter(m => m.info.role === 'user').pop()?.info;
     const used = last?.model?.modelID && `${last.model.providerID}/${last.model.modelID}`;
@@ -501,7 +501,7 @@ function partNode(m, part) {
     if (part.type === 'file' && /^data:image\//.test(part.url)) return el('img', { src: part.url, alt: part.filename || 'Attached picture' });
     const file = sentFile(part);
     if (file) return file;
-    if (part.type === 'compaction') return el('p', { className: 'meta note', textContent: 'Chat memory was full, so earlier messages were summarized.' });
+    if (part.type === 'compaction') return el('p', { className: 'meta note', textContent: 'Chat memory was full, so earlier messages were summarized. ' }, chat.helper ? '' : el('button', { type: 'button', className: 'showThinking', textContent: 'Project notes', onclick: openNotes }));
     return null;
   }
   if (part.type === 'text') {
@@ -770,6 +770,7 @@ function questionNode(q) {
 function drawAll() {
   if (!chat.messages.size && !chat.draft && !$('messages').querySelector('.welcome')) {
     $('messages').replaceChildren(chat.id ? el('div', { className: 'welcome' }, el('h1', { textContent: 'Loading chat…' })) : startScreen());
+    if (!chat.id) drawNotesLine();
   }
   drawRequests();
   drawUsage();
@@ -838,6 +839,7 @@ function drawUsage() {
   const high = percent >= 75;
   $('usage').classList.toggle('high', high);
   $('freshChat').hidden = !high;
+  $('saveNotes').hidden = !high || Boolean(chat.helper);
   $('usageText').textContent = !used ? 'No memory used yet'
     : `${percent}% of memory used · ${inK(used)} of ${inK(limit)}`;
   $('usage').title = used ? `${high ? 'A new chat will be faster. ' : ''}Chat memory: ${number(used)} of ${number(limit)} tokens. This chat so far: ${number(total.fresh)} new tokens read, ${number(total.reused)} reused, ${number(total.written)} written` : '';
@@ -972,7 +974,7 @@ function setPlanFirst(on) {
   chat.plan = on && Boolean(chat.canPlan) && !chat.helper;
   $('planFirst').hidden = !chat.canPlan || Boolean(chat.helper);
   $('planFirst').setAttribute('aria-pressed', chat.plan);
-  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : chat.helper.kind === 'photos' ? 'Ask the photo checker something else' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
+  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : chat.helper.kind === 'photos' ? 'Ask the photo checker something else' : chat.helper.kind === 'notes' ? 'Ask something about these notes' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
 }
 $('planFirst').onclick = () => { setPlanFirst(!chat.plan); $('prompt').focus(); };
 

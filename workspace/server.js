@@ -16,6 +16,7 @@ const chatModels = require('./chatmodels.js');
 const online = require('./online.js');
 const helperChats = require('./helpers.js');
 const undoStore = require('./undo-store.js');
+const notesStore = require('./notes-store.js');
 
 const PORT = Number(process.env.PORT) || 5161;
 const ARTIFACT_PORT = Number(process.env.ARTIFACT_PORT) || 5162; // a separate address, so artifacts stay apart from this page
@@ -43,6 +44,7 @@ const FILES = {
   '/attach.js': ['attach.js', 'text/javascript; charset=utf-8'],
   '/helpers-view.js': ['helpers-view.js', 'text/javascript; charset=utf-8'],
   '/undo-view.js': ['undo-view.js', 'text/javascript; charset=utf-8'],
+  '/notes-view.js': ['notes-view.js', 'text/javascript; charset=utf-8'],
   '/auto.js': ['auto.js', 'text/javascript; charset=utf-8'],
   '/make3d.js': ['make3d.js', 'text/javascript; charset=utf-8'],
   '/add-model.js': ['add-model.js', 'text/javascript; charset=utf-8'],
@@ -598,6 +600,24 @@ async function undoRequest(req, res, url, kind) {
   } catch (error) { if (!res.headersSent) sendJson(res, 500, { error: error.message }); }
 }
 
+// The project notes of a folder: reading them, and saving what the user changed.
+async function notesRequest(req, res, url) {
+  const post = req.method === 'POST';
+  if (post && !fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  let ask;
+  try { ask = post ? JSON.parse(await readBody(req, 100000)) : Object.fromEntries(url.searchParams); } catch { return sendJson(res, 400, { error: 'Not understood' }); }
+  const dir = readFolders().find(f => f.toLowerCase() === String(ask?.dir || '').toLowerCase());
+  if (!dir) return sendJson(res, 400, { error: 'Unknown folder' });
+  try {
+    if (post) {
+      if (typeof ask.text !== 'string' || typeof ask.off !== 'boolean') return sendJson(res, 400, { error: 'Not understood' });
+      notesStore.save(dir, ask.text, 'user');
+      if (notesStore.get(dir).off !== ask.off) notesStore.turn(dir, ask.off);
+    }
+    sendJson(res, 200, notesStore.get(dir));
+  } catch (error) { sendJson(res, 500, { error: error.message }); }
+}
+
 // Starts a helper for a chat: /test or /research. Only this page may send it.
 async function startHelper(req, res) {
   if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
@@ -779,6 +799,7 @@ const server = http.createServer(async (req, res) => {
     const action = /^\/api\/3d\/(key|forget-key|confirm)$/.exec(route);
     if (req.method === 'POST' && action) return await tripo3d(req, res, action[1]);
     if (req.method === 'POST' && route === '/api/helper') return await startHelper(req, res);
+    if (route === '/api/notes' && ['GET', 'POST'].includes(req.method)) return await notesRequest(req, res, url);
     if (route === '/api/undo' || route === '/api/redo') return await undoRequest(req, res, url, route.slice(5));
     if (req.method === 'POST' && route === '/api/prepare') return await prepareModel(req, res);
     const folderAction = { '/api/folders': 'add', '/api/folders/remove': 'remove', '/api/folders/new': 'new', '/api/browse': 'browse' }[route];

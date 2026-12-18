@@ -1,16 +1,18 @@
 // The helpers on the page: the / menu, starting one, its row in the list, its answer and the Test it button.
-// helpers.js on the server does the work. The kinds are tester, research and photos.
+// helpers.js on the server does the work. The kinds are tester, research, photos and notes.
 'use strict';
 
 const COMMANDS = [
   { name: '/research', kind: 'research', does: 'A second AI looks it up on the web and brings back a short answer.' },
   { name: '/photos', kind: 'photos', does: 'A second AI looks at each photo and says which do not match.' },
   { name: '/test', kind: 'tester', does: 'A second AI tries what was built. Add a question to test one thing.' },
+  { name: '/notes', kind: 'notes', does: 'Writes down what was built and decided. New chats in this folder read it first.' },
 ];
 const WORDS = {
   tester: { name: 'Tester', open: 'Open the tester’s chat', stop: 'Stop the tester', working: 'Tester (working). The report comes here when it is done.', stopped: 'You stopped the tester, so there is no report.' },
   research: { name: 'Research', open: 'Open the research chat', stop: 'Stop the research', working: 'Research (working). The answer comes here when it is done.', stopped: 'You stopped the research, so there is no answer.' },
   photos: { name: 'Photo check', open: 'Open the photo check', stop: 'Stop the photo check', working: 'Photo check (working). The report comes here when it is done.', stopped: 'You stopped the photo check, so there is no report.' },
+  notes: { name: 'Project notes', open: 'Open the notes chat', stop: 'Stop writing', working: 'Project notes (writing). New chats in this folder will read them first.', stopped: 'You stopped it, so the notes were not saved.' },
 };
 const mini = (text, onclick, primary) => el('button', { type: 'button', textContent: text, className: primary ? 'primary' : '', onclick });
 const helperPart = (m, note) => [...m.parts.values()].map(e => e.data).find(p => p.metadata?.helper && p.metadata.note === note);
@@ -62,6 +64,7 @@ async function startHelper(kind, ask = '') {
   if (chat.helper) return showError('This is the chat of a helper. Write here what it should do, without a command.');
   if (kind === 'research' && !ask) return showError('Write what to look up behind /research.');
   if (kind === 'tester' && !id) return showError('There is nothing to test in this chat yet. Make an app or a page first.');
+  if (kind === 'notes' && !id) return showError('There is nothing to note in this chat yet.');
   if (kind === 'photos' && !id) return showError('There is no artifact in this chat yet, so there are no photos to check.');
   if (chat.busy) return showError(`The AI is still working. Wait until it is done, or press Stop. Then type ${command} again.`);
   if (chat.pictures.length || chat.files.length) return showError(`Files cannot be sent with ${command}. Remove them first.`);
@@ -156,6 +159,8 @@ const answerNode = (kind, title, body, ...buttons) => el('div', { className: 're
   el('div', { className: 'acts' }, ...buttons));
 const sitesText = n => n ? `read ${n} ${n === 1 ? 'website' : 'websites'}` : 'opened no website, so check this yourself';
 function reportNode({ text, metadata: { helper, id, sites } }) {
+  if (helper === 'notes') return el('div', { className: 'report' }, el('p', { className: 'meta note', textContent: 'Project notes saved. New chats in this folder read them first.' }),
+    el('div', { className: 'acts' }, mini('Read them', openNotes), mini('New chat', () => newSession(chat.dir)), openButton(helper, id)));
   const answer = text.slice(text.indexOf('\n')).trim(), open = openButton(helper, id);
   if (helper === 'research') return answerNode(helper, sitesText(sites), [markdown(answer)], open, mini('Ask AI to use it', () => sendText('Use what the research found.'), true));
   const { results, rest } = readReport(answer);
@@ -184,7 +189,7 @@ function taskNode({ state }) {
 function headNode(kind, { copy, used } = {}, given = '') {
   const back = mini('Back to your chat', () => openSession(chat.dir, chat.helper.of));
   const limit = 'It cannot change your files.';
-  const words = kind === 'photos' ? `A second AI looks at each photo here and compares it with the words of its row. It does not know your chat. ${limit}` : kind === 'research'
+  const words = kind === 'notes' ? `A second AI writes the project notes here. It has a copy of your chat. ${limit}` : kind === 'photos' ? `A second AI looks at each photo here and compares it with the words of its row. It does not know your chat. ${limit}` : kind === 'research'
     ? (given ? `A second AI looks this up for you. It knows only your question and your last messages. ${limit}` : `Your AI started this research and wrote the question below. ${limit}`)
     : copy ? `A second AI tests your app here. It has a copy of your chat. ${limit}` : `A second AI tests your app here. Your chat is ${used}% full, so it got a short version. ${limit}`;
   const show = copy && mini('Show the copied chat', () => {

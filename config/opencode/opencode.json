@@ -181,6 +181,15 @@
         "browser_wait_for": "allow"
       }
     },
+    "notes": {
+      "mode": "all",
+      "description": "Writes the project notes of a folder from a copy of a chat. Only Lufas starts it.",
+      "prompt": "{file:./notes.md}",
+      "steps": 3,
+      "permission": {
+        "*": "deny"
+      }
+    },
     "research": {
       "mode": "all",
       "description": "Looks something up on several websites and brings back a short answer with links. Use it when the user asks for research, or wants things from the web compared. Not for one page, for the user's own files, or for something you can answer yourself.",

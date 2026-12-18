@@ -87,15 +87,18 @@ OpenCode is made for any model. Small models on a PC need more help, so Lufas ad
 | `own-files.js` | Keeps the AI out of the program of Lufas and the saved artifacts, and says which tool to use instead |
 | `summary-loop.js` | Pauses the AI when its memory is full again right after a summary |
 | `tool-text.js` | Lets the AI try again when it wrote a tool call as normal text |
+| `notes.js` | Has the AI write the project notes at the end of the summary of a full chat, and gives them to new chats in that folder (`workspace/notes-store.js`) |
 | `undo.js` | Saves each file just before the AI writes, edits or downloads it, for the Undo button (`workspace/undo-store.js`). OpenCode's own undo only works in git folders. It also sends picture downloads by command to `files_download` |
 
 **Undo** under an answer puts the files back as they were before it, after the user sees the list, and folds that part of the chat away. Redo stays until the next message. A file that changed after the AI's answer is left alone. Changes made by commands are not kept.
+
+**Project notes** are one short page for each folder, kept in `lufas-notes` with the chats and not in the project. The version before is kept too. A chat gets the notes as they were when it started. Helpers do not get them. `/notes` or **Save notes** has a second AI write them from a copy of the chat. The user can change them or switch them off in the window of `workspace/notes-view.js`.
 
 **Downloads** go through `files_download` (`workspace/file-tools.js`): 4 at a time, each picture checked, the same file only once, waiting when a site says "too many requests", and Wikimedia addresses changed to a width that Wikimedia makes. After a page is saved, the AI is told when two names show the same photo, or when a .jpg is no picture.
 
 The AI also gets to see every screenshot it takes (`workspace/browser-tools.js`), a screenshot may take 20 seconds (`workspace/browser-page.js`), and an artifact can play videos and sounds from this PC, up to 300 MB each.
 
-**Helpers** are a second AI in a chat of its own. They cannot change files, run commands or start other helpers. The tester starts with `/test` or the Test it button and gets a copy of the chat, or a short version when the chat is more than half full. Research starts with `/research`, or the AI starts it with the `task` tool when the user asks for research. The photo check starts with `/photos`, or the AI starts it after it added 3 or more photos to an artifact. It sees them on a photo sheet (`workspace/photo-sheet.js`), 4 large ones at a time with the words of their rows, and the sheet says when a picture is used twice. The roles are `tester.md`, `research.md` and `photos.md` in `config/opencode`, the work is in `workspace/helpers.js`, and the page is `workspace/helpers-view.js`.
+**Helpers** are a second AI in a chat of its own. They cannot change files, run commands or start other helpers. The tester starts with `/test` or the Test it button and gets a copy of the chat, or a short version when the chat is more than half full. Research starts with `/research`, or the AI starts it with the `task` tool when the user asks for research. The photo check starts with `/photos`, or the AI starts it after it added 3 or more photos to an artifact. It sees them on a photo sheet (`workspace/photo-sheet.js`), 4 large ones at a time with the words of their rows, and the sheet says when a picture is used twice. The roles are `tester.md`, `research.md`, `photos.md` and `notes.md` in `config/opencode`, the work is in `workspace/helpers.js`, and the page is `workspace/helpers-view.js`.
 
 ## 4. Telling the truth
 

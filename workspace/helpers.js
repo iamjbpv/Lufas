@@ -4,16 +4,20 @@
 //   "task" tool. opencode runs that kind itself, and its chat has a parentID.
 // - photos: looks at the photos of an artifact and says which do not show what their row names. The AI starts it after
 //   it added photos, with "task", or the user does with /photos.
-// What each may do is in opencode.json, and how it works is in tester.md, research.md and photos.md. For the chats started
+// - notes: writes the project notes from a copy of the chat (notes-store.js). The user starts it with /notes.
+// What each may do is in opencode.json, and how it works is in tester.md, research.md, photos.md and notes.md. For the chats started
 // here, opencode keeps what they are in the "metadata" of the chat:
 // { helper: <kind>, of: <chat>, done: 'report' | 'stopped' | 'failed' }. No "done" yet: it is still working.
 'use strict';
+const path = require('path');
 const artifacts = require('./artifacts.js');
+const notesStore = require('./notes-store.js');
 
 const KINDS = {
   tester: { name: 'Tester', command: '/test' },
   research: { name: 'Research', command: '/research' },
   photos: { name: 'Photo check', command: '/photos' },
+  notes: { name: 'Project notes', command: '/notes' },
 };
 const FULL_COPY = 0.5; // a fuller chat is not copied: the tester would start with little memory left
 const LONGEST = 4000; // characters of the report
@@ -119,6 +123,15 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
         brief: `check the photos of the page "${page.title}". The photo sheet${sheets.length > 1 ? 's, one for each screen' : ''}:\n${sheets.join('\n')}`,
       };
     },
+    // It needs the whole chat. If the copy is too full, opencode summarizes it first.
+    async notes({ dir, chat, ask, messages }) {
+      if (!messages.some(m => m.info.role === 'assistant')) fail('There is nothing to note in this chat yet.');
+      const { text } = notesStore.get(dir);
+      return {
+        id: (await call(`/session/${chat}/fork`, dir, {})).id, title: path.basename(dir) || dir, ask: ask || 'Write the project notes.', extra: { copy: true },
+        brief: `you now write the project notes. Everything above is the chat. Do not continue its work.\n\n${notesStore.HOW}\n\n${text ? `The earlier notes of this folder:\n<earlier-notes>\n${text}\n</earlier-notes>` : 'There are no earlier notes yet.'}`,
+      };
+    },
     // It gets the question, and only the user's own newest messages to understand it.
     async research({ dir, ask, messages }) {
       const said = saidBy(messages).slice(-5);
@@ -134,6 +147,7 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
     ask = ask.trim();
     if (kind === 'research' && !ask) fail('Write what to look up behind /research.');
     if (!chat) {
+      if (kind === 'notes') fail('There is nothing to note in this chat yet.');
       if (kind !== 'research') fail(kind === 'photos' ? 'There is no artifact in this chat yet, so there are no photos to check.' : 'There is nothing to test in this chat yet. Make an app or a page first.');
       chat = (await call('/session', dir, {})).id; // research can be the start of a chat
     }
@@ -194,9 +208,14 @@ function create({ call, folders, listening, isAppPort, artifactPort }) {
       if (!last || last.info?.id !== before.info?.id) return; // it went on
       if (last.info?.error?.name === 'MessageAbortedError') return await finish(id, kind, chat, dir, 'stopped');
       const report = last.info && !last.info.error && !last.info.summary && last.info.finish === 'stop' ? textOf(last) : '';
-      if (!report) return await finish(id, kind, chat, dir, 'failed');
+      const notes = kind === 'notes' && notesStore.notesIn(report, true);
+      if (!report || notes === '') return await finish(id, kind, chat, dir, 'failed');
       if (await busy(chat, dir)) return; // after the answer it is writing now: see ended()
       await finish(id, kind, chat, dir, 'report'); // first, so it never arrives twice
+      if (notes) { // this chat knows it all already, so it gets one line
+        notesStore.save(dir, notes, 'helper');
+        return await tell(chat, dir, { synthetic: true, metadata: { helper: kind, note: 'report', id }, text: 'Lufas notes: the project notes of this folder were saved.' });
+      }
       await tell(chat, dir, { synthetic: true, metadata: { helper: kind, note: 'report', id, ...(kind === 'research' && { sites: sitesOf(messages) }) }, text: `Lufas ${kind}: ${ARRIVES[kind]}\n\n${cut(report, LONGEST)}` });
     } finally { delivering.delete(id); }
   }

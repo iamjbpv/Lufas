@@ -15,6 +15,7 @@
 <script src="/add-model.js" defer></script>
 <script src="/helpers-view.js" defer></script>
 <script src="/undo-view.js" defer></script>
+<script src="/notes-view.js" defer></script>
 <script src="/browser-view.js" defer></script>
 <script src="/app.js" defer></script>
 <script src="/sidebar.js" defer></script>
@@ -62,6 +63,7 @@
     <div id="usage">
       <div id="meter" role="meter" aria-label="Chat memory used" aria-valuemin="0" aria-valuemax="100"><div id="fill"></div></div>
       <span id="usageText">No memory used yet</span>
+      <button type="button" id="saveNotes" title="Writes down what was built and decided, so a new chat knows it. Same as typing /notes." hidden>Save notes</button>
       <button type="button" id="freshChat" hidden>New chat</button>
     </div>
   </div>
