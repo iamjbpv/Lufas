@@ -24,7 +24,7 @@ export const Undo = async ({ client, directory }) => {
   const waiting = new Map(); // a step that is running -> what to note after it
   return {
     'tool.execute.before': async ({ tool, sessionID, callID }, { args }) => {
-      if (tool === 'bash' && PICTURE_DOWNLOAD.test(String(args?.command || '')) && !/api\.php|[?&]format=json/i.test(String(args?.command || ''))) {
+      if (tool === 'bash' && PICTURE_DOWNLOAD.test(String(args?.command || '')) && !/api\.php|[?&]format=json|\/\/(?:localhost|127\.0\.0\.1)\b/i.test(String(args?.command || ''))) {
         throw new Error('Lufas refused this step: download pictures with files_download, all of them in one call. It checks that each file really is a picture, fixes Wikimedia addresses and lets the user undo it. Use the address of the image file itself.');
       }
       const files = store ? filesOf(tool, args, directory) : [];

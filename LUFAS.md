@@ -81,10 +81,10 @@ OpenCode is made for any model. Small models on a PC need more help, so Lufas ad
 | Plugin | What it does |
 |---|---|
 | `save-memory.js` | Leaves out the code of pictures and files, and lines that repeat, so they do not fill the chat's memory |
-| `loop-stop.js` | Counts steps that fail in the same way: advice after 3, an order to stop after 5, refused from 7. Then the AI gets one new start with what failed, the first errors and the words of the user. If it gets stuck again, it may only report in words. Browser checks in a row after a change are counted too: advice at 20, 30 and 40, refused after 50. Reading files and commands that only read count as checks. Almost the same reading command on the same page or file counts even before any change: advice at 10 and 18, refused after 25 |
+| `loop-stop.js` | Counts steps that fail in the same way: advice after 3, an order to stop after 5, refused from 7. Then the AI gets one new start with what failed, the first errors and the words of the user. If it gets stuck again, it may only report in words. Browser checks in a row after a change are counted too: advice at 20, 30 and 40, refused after 50. Reading files and commands that only read count as checks. Almost the same reading command on the same page or file counts even before any change: advice at 10 and 18, refused after 25. When it got stuck twice, the AI must report and is told whether it saved anything. The page shows "Nothing was changed" when it did not |
 | `better-summary.js` | Keeps the user's own words under each summary, and tells the AI to mark guesses as guesses |
 | `check-work.js` | Sends the AI back once if it changed a page or code and did not look at it. It gives the addresses of the changed pages. Not when the user said "don't test", or when only a title or note changed |
-| `own-files.js` | Keeps the AI out of the program of Lufas and the saved artifacts, and says which tool to use instead |
+| `own-files.js` | Keeps the AI out of the program of Lufas and the saved artifacts, and says which tool to use instead. Also refuses to fetch an artifact page with a command, because `artifact_read` gives the real text and the file of each photo |
 | `summary-loop.js` | Pauses the AI when its memory is full again right after a summary |
 | `tool-text.js` | Lets the AI try again when it wrote a tool call as normal text |
 | `notes.js` | Has the AI write the project notes at the end of the summary of a full chat, and gives them to new chats in that folder (`workspace/notes-store.js`) |

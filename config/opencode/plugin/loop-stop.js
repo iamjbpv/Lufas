@@ -152,6 +152,11 @@ function helpText(messages, stuck) {
     + '4. Go through the words of the user point by point, do what is still missing, and check each point in the browser tools.\n'
     + 'Then tell the user in a few sentences what works now, and say plainly what does not.';
 }
+// Small AIs like to end with "everything is done", so they get the facts.
+function reportText(messages) {
+  const done = toolParts(messages.slice(messages.findLastIndex(m => ownText(m)) + 1)).filter(p => p.state.status === 'completed' && (CHANGES.includes(p.tool) || p.tool === 'files_download'));
+  return `${REPORT_TEXT}\n${done.length ? `Since the user wrote, ${done.length} of your changes were saved.` : 'The facts: since the user wrote, you saved no change with your tools. Do not say that something is done, replaced or correct now. Say that it is not done.'}`;
+}
 const REPORT_TEXT = `${REPORT} you got stuck again, so this attempt ends here. Do not use any tools now. Answer the user in plain words, without code: `
   + 'which points of their request are done, which are not, what the real cause seems to be, and the one thing you suggest to do next. Say only what you have really seen.';
 
@@ -196,7 +201,7 @@ export const LoopStop = async ({ client, directory }) => ({
       helping.add(sessionID);
       try {
         const turn = data.slice(Math.max(0, data.findLastIndex(m => ownText(m))));
-        const text = turn.some(m => begins(m, REPORT)) ? '' : turn.some(m => begins(m, HELP)) ? REPORT_TEXT : helpText(data, { tool, input: args, answer });
+        const text = turn.some(m => begins(m, REPORT)) ? '' : turn.some(m => begins(m, HELP)) ? reportText(data) : helpText(data, { tool, input: args, answer });
         await new Promise(done => setTimeout(done, 300));
         await client.session.abort(chat);
         for (let i = 0; text && i < 40; i++) {

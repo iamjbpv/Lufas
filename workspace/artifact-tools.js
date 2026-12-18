@@ -116,8 +116,10 @@ const TOOLS = [
   },
   {
     name: 'read',
-    description: 'Read the current HTML of an artifact, with any notes the user put beside it. For a board this lists its items and notes: give frame to read the HTML of one frame. Leave out the id to list all artifacts.',
-    inputSchema: { type: 'object', properties: { id: text('The artifact id'), frame: text('On a board: the item id of the frame to read') } },
+    description: 'Read the current HTML of an artifact, with any notes the user put beside it. For a board this lists its items and notes: give frame to read the HTML of one frame. Leave out the id to list all artifacts. '
+      + 'A long page comes in parts. To go straight to one place, such as one day of a plan, give find with words that are there.',
+    inputSchema: { type: 'object', properties: { id: text('The artifact id'), frame: text('On a board: the item id of the frame to read'), find: text('Words to look for, such as "Day 5". Gives the exact HTML around them'),
+      from: { type: 'integer', description: 'For a long page: the character to go on from. The part before says which' } } },
   },
   {
     name: 'guide_3d',
@@ -139,6 +141,24 @@ const TOOLS = [
     },
   },
 ];
+
+// opencode cuts long answers (tool_output in opencode.json). The AI then fetched the page with commands and lost its way.
+const PART = 13000, BEFORE = 400, AROUND = 4000, PLACES = 3;
+function partOf(html, { find, from }) {
+  if (typeof find === 'string' && find.trim()) {
+    const all = html.toLowerCase(), words = find.trim().toLowerCase(), at = [];
+    for (let i = all.indexOf(words); i >= 0; i = all.indexOf(words, i + words.length)) at.push(i);
+    if (!at.length) return `"${find.trim()}" is not in this page. Try fewer or other words, or leave out find to read the page from the start. The page has ${html.length} characters.`;
+    const places = [];
+    for (const i of at) if (!places.length || i > places.at(-1) + AROUND - BEFORE) places.push(i);
+    return places.slice(0, PLACES).map(i => `(Characters ${Math.max(0, i - BEFORE)} to ${Math.min(html.length, i - BEFORE + AROUND)} of ${html.length})\n${html.slice(Math.max(0, i - BEFORE), i - BEFORE + AROUND)}`).join('\n\n')
+      + (places.length > PLACES ? `\n\n(${places.length - PLACES} more places have these words. Use longer words to find them, or from.)` : '');
+  }
+  const start = Math.min(Math.max(0, Math.floor(Number(from)) || 0), html.length);
+  if (!start && html.length <= PART) return html;
+  const end = start + PART >= html.length ? html.length : Math.max(html.lastIndexOf('>', start + PART) + 1, start + PART / 2);
+  return `${html.slice(start, end)}\n\n(${end < html.length ? `Characters ${start} to ${end} of ${html.length}. To go on, use from=${end}. To go straight to one place, use find` : 'End of the page'}.)`;
+}
 
 let given = ''; // what the AI sent in this call, for the photo check
 const lostNote = html => {
@@ -278,7 +298,9 @@ async function call(name, input) {
   if (meta.kind === 'board' && !input.frame) return `Board "${meta.title}", version ${meta.version}:\n${describe(board.items)}`;
   const found = artifacts.readFrame(meta.id, meta.version, input.frame);
   if (found === null) throw new Error(`There is no filled frame with item id "${input.frame}".`);
-  const html = artifacts.withPaths(artifacts.shorten(found));
+  // The photo checker can only open this address. Without it, an AI gave it the files on the disk, which it cannot see.
+  const sheet = photosIn(found).size ? `\n\n(To have its photos checked, call task with subagent_type "photos" and give it this photo sheet: ${SHEET}${meta.id}/${meta.version}${input.frame ? `/${input.frame}` : ''} . It cannot open files.)` : '';
+  const html = partOf(artifacts.withPaths(artifacts.shorten(found)), input) + sheet;
   const notes = meta.kind === 'board' ? [] : board.items.filter(i => i.id !== 'main');
   return notes.length ? `${html}\n\n(End of the page. The user put these beside it on the canvas. They are not part of the HTML:)\n${describe(notes)}` : html;
 }

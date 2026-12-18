@@ -845,6 +845,11 @@ function drawUsage() {
   $('usage').title = used ? `${high ? 'A new chat will be faster. ' : ''}Chat memory: ${number(used)} of ${number(limit)} tokens. This chat so far: ${number(total.fresh)} new tokens read, ${number(total.reused)} reused, ${number(total.written)} written` : '';
 }
 
+// A step that changed a file or an artifact. A command can do that too, unless it only reads.
+const SAVES = /-OutFile|\s-o\s|\s>{1,2}\s*[^\s&$]|\b(?:Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Expand-Archive|npm|npx|pnpm|yarn|git|pip|mkdir|rm|del|mv|cp|node|python|py|bun|deno)\b/i;
+const savedSomething = p => p.type === 'tool' && p.state?.status === 'completed'
+  && (/^(?:write|edit|files_download|artifact_(?:create|update|board|plan|step|make_3d))$/.test(p.tool) || (p.tool === 'bash' && SAVES.test(p.state.input?.command || '')));
+
 const inK = tokens => tokens < 1000 ? String(tokens) : `${Math.round(tokens / 1000)}k`; // 131072 -> 131k
 
 // Under each finished answer: tokens written, speed and time for that turn.
@@ -921,6 +926,11 @@ function drawMeta() {
     const helped = /^Lufas (?:help|report):/, gotHelp = turn => has(turn?.asked, p => p.type === 'text' && p.synthetic && helped.test(p.text));
     const again = () => last.metaNode.append(' · ', el('button', { type: 'button', className: 'showThinking', textContent: 'Try another way', onclick: () => sendText('Try it again in a really different way, and finish everything I asked for.') }));
     if (has(t.asked, p => p.type === 'text' && p.synthetic && p.text.startsWith('Lufas report:')) && !last.info.error && n === turns.length - 1) again();
+    // It got stuck: then its last words are often wrong, so the page says when nothing was saved.
+    const since = turns.slice(turns.slice(0, n + 1).findLastIndex(b => textOfMessage(b.asked)), n + 1);
+    if (since.some(gotHelp) && !gotHelp(turns[n + 1]) && !since.some(b => b.replies.some(m => [...m.parts.values()].some(e => savedSomething(e.data))))) {
+      last.metaNode.append(el('span', { className: 'nothing', textContent: 'Nothing was changed. The AI got stuck and saved no file or artifact, whatever it says here.' }));
+    }
     if (last.info.error?.name === 'MessageAbortedError' && !gotHelp(turns[n + 1]) && t.replies.reduce((n, m) => n + [...m.parts.values()].filter(e => refused(e.data)).length, 0) >= 3) {
       last.metaNode.className = 'meta cut';
       last.metaNode.textContent = 'Stopped, because the AI kept trying a step that does not work.';

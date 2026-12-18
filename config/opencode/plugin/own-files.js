@@ -6,6 +6,9 @@ const tidy = text => String(text).replace(/[\\/]+/g, '/').replace(/\/$/, '').toL
 const home = tidy(process.env.TINKERDECK_HOME || '');
 const saved = tidy(process.env.ARTIFACTS_DIR || (home && `${home}/artifacts`));
 const local = tidy(process.env.LOCALAPPDATA || '');
+// The finished page has every photo inside as code. One AI fetched it 25 times, put a word of its own in place of the
+// photos and then tried to change that word in the artifact.
+const PAGE = new RegExp(`(?:127\\.0\\.0\\.1|localhost):${process.env.ARTIFACT_PORT || 5162}/(?:page|view|save|photos)/([a-z0-9-]+)`, 'i');
 
 export const OwnFiles = async ({ directory }) => {
   // Someone who works on Lufas itself may open its folder as a project.
@@ -13,6 +16,10 @@ export const OwnFiles = async ({ directory }) => {
   const holds = (text, folder) => folder !== '' && new RegExp(`${folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(text);
   return {
     'tool.execute.before': async ({ tool }, { args }) => {
+      const fetched = !working && args && PAGE.exec(String((tool === 'bash' && args.command) || (tool === 'webfetch' && args.url) || ''));
+      if (fetched) {
+        throw new Error(`Do not fetch an artifact with commands: that gives the finished page, where the text is not what artifact_update needs. Call artifact_read with id "${fetched[1]}" now. Add find with words from the place you need, such as "Day 1". It also shows the file of each photo. To look at the page or its photos, open it in the browser tools.`);
+      }
       if (working || !['read', 'write', 'edit', 'grep', 'glob', 'list', 'bash'].includes(tool) || !args) return;
       const place = args.filePath || args.path || args.workdir;
       let text = [place && path.resolve(directory, place), tool === 'bash' && args.command].filter(Boolean).map(tidy).join('\n');
