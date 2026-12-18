@@ -81,7 +81,7 @@ OpenCode is made for any model. Small models on a PC need more help, so Lufas ad
 | Plugin | What it does |
 |---|---|
 | `save-memory.js` | Leaves out the code of pictures and files, and lines that repeat, so they do not fill the chat's memory |
-| `loop-stop.js` | Counts steps that fail in the same way: advice after 3, an order to stop after 5, refused from 7. Then the AI gets one new start with what failed, the first errors and the words of the user. If it gets stuck again, it may only report in words. Browser checks in a row after a change are counted too: advice at 20, 30 and 40, refused after 50. Reading files and commands that only read count as checks |
+| `loop-stop.js` | Counts steps that fail in the same way: advice after 3, an order to stop after 5, refused from 7. Then the AI gets one new start with what failed, the first errors and the words of the user. If it gets stuck again, it may only report in words. Browser checks in a row after a change are counted too: advice at 20, 30 and 40, refused after 50. Reading files and commands that only read count as checks. Almost the same reading command on the same page or file counts even before any change: advice at 10 and 18, refused after 25 |
 | `better-summary.js` | Keeps the user's own words under each summary, and tells the AI to mark guesses as guesses |
 | `check-work.js` | Sends the AI back once if it changed a page or code and did not look at it. It gives the addresses of the changed pages. Not when the user said "don't test", or when only a title or note changed |
 | `own-files.js` | Keeps the AI out of the program of Lufas and the saved artifacts, and says which tool to use instead |

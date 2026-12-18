@@ -8,9 +8,13 @@
 // is a little different. In real chats, good checks took up to about 20 steps in a row, and stuck ones 68 and 100.
 // Reading counts too: files, and commands that only read, such as fetching the page again to look at one piece. One
 // chat ran such a command 140 times after its memory was summarized, each time a little different.
+// Almost the same reading command on the same page or file is a loop even when nothing was changed yet: the same chat did
+// it 40 times more before its first change. Advice at 10 and 18, refused after 25.
 // The counting starts again when the user writes something.
 const ADVICE = 3, STOP = 5, REFUSE = 7, SAME = 6, END = 3; // END: refused steps before the chat is stopped
 const LOOK_ADVICE = [20, 30], LOOK_STOP = 40, LOOK_REFUSE = 50; // steps that only look or read, in a row after a change
+const AGAIN_ADVICE = [10, 18], AGAIN_REFUSE = 25; // almost the same reading command, since the last change
+const AGAIN = 'commands that read the same thing';
 const REFUSED = 'Lufas refused this step', TOO_MANY = 'checks in a row without a change';
 const HELP = 'Lufas help:', REPORT = 'Lufas report:'; // chat.js knows these too
 const begins = (message, mark) => message.info.role === 'user' && message.parts.some(p => p.type === 'text' && p.synthetic && p.text.startsWith(mark));
@@ -52,15 +56,25 @@ const WRITES = /-OutFile|\s-o\s|\s>{1,2}\s*[^\s&$]|\b(?:Set-Content|Add-Content|
 const onlyReads = (tool, input = {}) => tool.startsWith('browser_') || ['read', 'grep', 'glob', 'list', 'artifact_read'].includes(tool)
   || (tool === 'bash' && READS_ONLY.test(String(input.command || '')) && !WRITES.test(String(input.command || '')));
 
+// What a command reads: the first address or file in it. Two commands are the same work when that is the same and most
+// of their words are too. Reading 30 different files or websites is not a loop.
+function reading(tool, input = {}) {
+  const command = String(input.command || '');
+  if (tool !== 'bash' || !onlyReads(tool, input)) return null;
+  const target = /https?:\/\/[^\s"'`|;)]+|(?:[a-z]:|\.{1,2}|\$env:\w+)?[\\/]?[\w.$-]+(?:[\\/][\w.$-]+)+|[\w-]+\.[a-z]\w{1,4}\b/i.exec(command)?.[0] || '';
+  return { target: target.toLowerCase().replace(/\\/g, '/'), words: look(tool, input).words };
+}
+const alikeIn = (list, now) => list.filter(one => one.target === now.target && overlap(one.words, now.words) >= (now.target ? 0.5 : 0.8)).length;
+
 const keyOf = (tool, input) => `${tool}${JSON.stringify(input, Object.keys(input || {}).sort())}`;
 
 // Goes through the chat and gives each failure its number. Returns the failures, and how often each answer was the same.
 function count(messages, note) {
-  let fails = [], reads = new Map(), looks = { on: false, n: 0, refused: 0 };
+  let fails = [], reads = new Map(), looks = { on: false, n: 0, refused: 0 }, again = { list: [], refused: 0 };
   for (const { info, parts } of messages) {
     if (info.role === 'user') {
       // Only after a change: an AI that looks something up on websites may take as many steps as it needs.
-      if (ownText({ info, parts }) || begins({ info, parts }, HELP)) { fails = []; reads = new Map(); looks = { on: !ownText({ info, parts }), n: 0, refused: 0 }; }
+      if (ownText({ info, parts }) || begins({ info, parts }, HELP)) { fails = []; reads = new Map(); looks = { on: !ownText({ info, parts }), n: 0, refused: 0 }; again = { list: [], refused: 0 }; }
       continue;
     }
     for (const part of parts) {
@@ -68,6 +82,14 @@ function count(messages, note) {
       const { state, tool } = part;
       if (/aborted/i.test(state.error || '')) continue; // the user pressed Stop
       if (String(state.error).includes(TOO_MANY)) { looks.refused++; continue; }
+      if (String(state.error).includes(AGAIN)) { again.refused++; continue; }
+      const now = state.status === 'completed' && reading(tool, state.input);
+      if (state.status === 'completed' && CHANGES.includes(tool)) again = { list: [], refused: 0 };
+      else if (now) {
+        again.list.push(now);
+        const n = alikeIn(again.list, now);
+        if (AGAIN_ADVICE.includes(n)) note(part, `\n\n[Lufas: these are ${n} ${AGAIN}, each a little different. What you look for is probably not there. Use what you know now and make the change, or find it in another way. Read an artifact with artifact_read, and a file with read or grep. If you cannot find it, tell the user.]`);
+      }
       if (state.status === 'completed' && (CHANGES.includes(tool) || tool === 'artifact_step')) looks = { on: true, n: 0, refused: 0 };
       else if (looks.on && onlyReads(tool, state.input)) {
         looks.n++;
@@ -96,7 +118,7 @@ function count(messages, note) {
       if (n >= ADVICE && !refused) note(part, advice(tool, n));
     }
   }
-  return { fails, reads, looks };
+  return { fails, reads, looks, again };
 }
 
 const short = (value, size) => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > size ? `${text.slice(0, size)}…` : text; };
@@ -161,10 +183,10 @@ export const LoopStop = async ({ client, directory }) => ({
   },
   'tool.execute.before': async ({ tool, sessionID }, { args }) => {
     const chat = { path: { id: sessionID }, query: { directory } };
-    let data = [], fails = [], reads = new Map(), looks = { n: 0 };
+    let data = [], fails = [], reads = new Map(), looks = { n: 0 }, again = { list: [], refused: 0 };
     try {
       ({ data } = await client.session.messages(chat));
-      ({ fails, reads, looks } = count(data, () => {}));
+      ({ fails, reads, looks, again } = count(data, () => {}));
     } catch { return; } // when it cannot tell, the step runs as usual
     const asked = data.findLastIndex(m => m.info.role === 'user');
 
@@ -197,10 +219,15 @@ export const LoopStop = async ({ client, directory }) => ({
       if (looks.refused >= END - 1) end(`${looks.n} ${TOO_MANY}`);
       throw new Error(`${REFUSED}, because you made ${looks.n} ${TOO_MANY}. Fix what you found, or answer the user now in plain words: what works, what does not, and what you could not check.`);
     }
-    const again = reads.get(keyOf(tool, args));
-    if (again?.n >= SAME - 1) {
-      if (again.refused >= END - 1) end(again.output);
-      throw new Error(`${REFUSED}, because it gave exactly the same answer ${again.n} times. You already have that answer. Use it to fix the problem, or end your turn and tell the user in plain words what does not work.`);
+    const now = reading(tool, args), alikes = now ? alikeIn(again.list, now) : 0;
+    if (alikes >= AGAIN_REFUSE) {
+      if (again.refused >= END - 1) end(`${alikes} ${AGAIN}, and no change`);
+      throw new Error(`${REFUSED}, because you already ran ${alikes} ${AGAIN}. Do not look there again. Read an artifact with artifact_read, and a file with read or grep. Then make the change, or tell the user in plain words what you could not find.`);
+    }
+    const before = reads.get(keyOf(tool, args));
+    if (before?.n >= SAME - 1) {
+      if (before.refused >= END - 1) end(before.output);
+      throw new Error(`${REFUSED}, because it gave exactly the same answer ${before.n} times. You already have that answer. Use it to fix the problem, or end your turn and tell the user in plain words what does not work.`);
     }
     const step = look(tool, args);
     // Only steps that do the same work. Another command that may give the same error can still run.
