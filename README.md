@@ -26,6 +26,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 - **Multi-agent.** Your AI can get help from a second AI for big jobs. Each helper works in its own chat, so yours stays short, and only its answer comes back.
 - **Research.** Ask for research in normal words, or type `/research` and your question. A second AI reads the websites in its own chat and brings back a short answer with links, so your own chat stays short.
 - **Test it.** Type `/test`, or press **Test it** after a build. A second AI tries your app in the browser and tells you what works, what is broken and what it did not check. It works in its own chat, so yours stays short, and it cannot change your files.
+- **Check the photos.** When the AI adds several photos to an artifact, a second AI looks at them and tells it which ones don't show what their row names. You can also type `/photos`. It needs an AI that can see pictures, and places that look alike can still slip through.
 - **Optional 3D AI.** Turn a picture into a detailed 3D model. It is off until you choose one: see [3D models](#3d-models).
 - **A real browser you share with the AI.** It is built into the Lufas window. Ask the AI to open a page, then click, scroll or type in it yourself. Drag its tabs into any order. What the AI looks up on its own stays in the background, and **Show AI's pages** brings it up.
 - **Running App.** The apps the AI starts open in their own tab. See if an app is running, read its messages and errors, restart or stop it, and press **Ask AI to fix it** when something breaks.

@@ -6,9 +6,11 @@
 // A step that works but gives exactly the same answer each time is also a loop: advice from 3, refused from 6.
 // Looking at the page again and again after a change, without changing anything, is a loop too, even when every answer
 // is a little different. In real chats, good checks took up to about 20 steps in a row, and stuck ones 68 and 100.
+// Reading counts too: files, and commands that only read, such as fetching the page again to look at one piece. One
+// chat ran such a command 140 times after its memory was summarized, each time a little different.
 // The counting starts again when the user writes something.
 const ADVICE = 3, STOP = 5, REFUSE = 7, SAME = 6, END = 3; // END: refused steps before the chat is stopped
-const LOOK_ADVICE = [20, 30], LOOK_STOP = 40, LOOK_REFUSE = 50; // browser steps in a row after a change
+const LOOK_ADVICE = [20, 30], LOOK_STOP = 40, LOOK_REFUSE = 50; // steps that only look or read, in a row after a change
 const REFUSED = 'Lufas refused this step', TOO_MANY = 'checks in a row without a change';
 const HELP = 'Lufas help:', REPORT = 'Lufas report:'; // chat.js knows these too
 const begins = (message, mark) => message.info.role === 'user' && message.parts.some(p => p.type === 'text' && p.synthetic && p.text.startsWith(mark));
@@ -44,6 +46,12 @@ const advice = (tool, n) => n >= STOP
   ? `\n\n[Lufas: this is the ${times(n)} time that a step like this failed. Stop trying it. Do the job in a really different way, or end your turn and tell the user in plain words what does not work and what they can choose.]`
   : `\n\n[Lufas: this is the ${times(n)} time that a step like this failed. Do not send it again with a small change. First find the real cause: read the whole error and look at the file or page as it is now.${TIPS[tool] || ''}]`;
 
+// A command that only reads: it fetches, shows or searches, and saves, starts or stops nothing.
+const READS_ONLY = /\b(?:Invoke-WebRequest|iwr|Invoke-RestMethod|irm|curl(?:\.exe)?|wget|Get-Content|gc|cat|type|head|tail|Select-String|sls|findstr|grep|Get-ChildItem|gci|ls|dir|Get-Item|Test-Path|Measure-Object|Format-Hex)\b/i;
+const WRITES = /-OutFile|\s-o\s|\s>{1,2}\s*[^\s&$]|\b(?:Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Expand-Archive|Start-Process|Stop-Process|Stop-Service|npm|npx|pnpm|yarn|git|pip|mkdir|rm|del|mv|cp|node|python|py|bun|deno)\b/i;
+const onlyReads = (tool, input = {}) => tool.startsWith('browser_') || ['read', 'grep', 'glob', 'list', 'artifact_read'].includes(tool)
+  || (tool === 'bash' && READS_ONLY.test(String(input.command || '')) && !WRITES.test(String(input.command || '')));
+
 const keyOf = (tool, input) => `${tool}${JSON.stringify(input, Object.keys(input || {}).sort())}`;
 
 // Goes through the chat and gives each failure its number. Returns the failures, and how often each answer was the same.
@@ -61,7 +69,7 @@ function count(messages, note) {
       if (/aborted/i.test(state.error || '')) continue; // the user pressed Stop
       if (String(state.error).includes(TOO_MANY)) { looks.refused++; continue; }
       if (state.status === 'completed' && (CHANGES.includes(tool) || tool === 'artifact_step')) looks = { on: true, n: 0, refused: 0 };
-      else if (looks.on && tool.startsWith('browser_')) {
+      else if (looks.on && onlyReads(tool, state.input)) {
         looks.n++;
         if (LOOK_ADVICE.includes(looks.n)) note(part, `\n\n[Lufas: these are ${looks.n} ${TOO_MANY}. If you know what is wrong, fix it now. If everything works, stop checking and answer the user.]`);
         if (looks.n === LOOK_STOP) note(part, `\n\n[Lufas: these are ${looks.n} ${TOO_MANY}. Stop checking. Make the fix now, or answer the user: what works, what does not, and what you could not check.]`);
@@ -185,7 +193,7 @@ export const LoopStop = async ({ client, directory }) => ({
       if (toolParts(data.slice(asked)).filter(p => String(p.state.error).includes(REFUSED)).length >= END - 1) end();
       throw new Error(`${REFUSED}, because this attempt has ended. Answer the user in words now, without tools.`);
     }
-    if (tool.startsWith('browser_') && looks.n >= LOOK_REFUSE) {
+    if (onlyReads(tool, args) && looks.n >= LOOK_REFUSE) {
       if (looks.refused >= END - 1) end(`${looks.n} ${TOO_MANY}`);
       throw new Error(`${REFUSED}, because you made ${looks.n} ${TOO_MANY}. Fix what you found, or answer the user now in plain words: what works, what does not, and what you could not check.`);
     }

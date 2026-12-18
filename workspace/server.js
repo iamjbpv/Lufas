@@ -287,15 +287,15 @@ const artifactServer = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     return res.end(fs.readFileSync(GLB_FILE));
   }
-  const match = /^\/(view|page|save)\/([a-z0-9-]+)\/(\d{1,6})(?:\/([a-z0-9-]{1,40}))?$/.exec(req.url);
+  const match = /^\/(view|page|save|photos)\/([a-z0-9-]+)\/(\d{1,6})(?:\/([a-z0-9-]{1,40}))?(?:(?<=^\/photos\/.*)\?from=\d{1,4})?$/.exec(req.url);
   const html = req.method === 'GET' && req.headers.host === `127.0.0.1:${ARTIFACT_PORT}` && match
     ? (match[1] === 'view' ? artifacts.readMeta(match[2]) : artifacts.readFrame(match[2], Number(match[3]), match[4])) : null;
   if (html === null) {
     // A board has no page of its own, only its frames have one. An AI that opens the board gets their addresses.
-    const board = req.headers.host === ARTIFACT_HOST && match?.[1] === 'page' && artifacts.readMeta(match[2])?.kind === 'board' && artifacts.readBoard(match[2], Number(match[3]));
+    const board = req.headers.host === ARTIFACT_HOST && ['page', 'photos'].includes(match?.[1]) && artifacts.readMeta(match[2])?.kind === 'board' && artifacts.readBoard(match[2], Number(match[3]));
     const frames = board ? board.items.filter(i => i.type === 'frame' && i.filled) : [];
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
-    return res.end(frames.length ? `This is a board. Each screen on it has its own address:\n${frames.map(f => `${f.title}: http://${ARTIFACT_HOST}/page/${match[2]}/${match[3]}/${f.id}`).join('\n')}` : 'Artifact not found');
+    return res.end(frames.length ? `This is a board. Each screen on it has its own address:\n${frames.map(f => `${f.title}: http://${ARTIFACT_HOST}/${match[1]}/${match[2]}/${match[3]}/${f.id}`).join('\n')}` : 'Artifact not found');
   }
   if (match[1] === 'save') return sendPage(res, artifacts.withModel(match[2], html), `${match[2]}${match[4] && match[4] !== 'main' ? `-${match[4]}` : ''}-v${match[3]}.html`);
   const view = match[1] === 'view';
@@ -306,6 +306,7 @@ const artifactServer = http.createServer((req, res) => {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
   });
+  if (match[1] === 'photos') return res.end(`${artifacts.withMedia(artifacts.withModel(match[2], html), `http://${ARTIFACT_HOST}/media/`)}\n<script>${fs.readFileSync(path.join(__dirname, 'photo-sheet.js'), 'utf8')}</script>`); // for the photo checker
   res.end(view ? fs.readFileSync(path.join(__dirname, 'viewer.html')) : withHelper(artifacts.withMedia(artifacts.withModel(match[2], html), `http://${ARTIFACT_HOST}/media/`)));
 });
 

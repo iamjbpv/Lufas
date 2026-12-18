@@ -149,6 +149,15 @@ const lostNote = html => {
     + (same.length ? `PROBLEM: the same photo is used under different names: ${list(same.map(names => names.join(' = ')), 8)}. If they should show different things, find another photo for each and check that it shows what its place names. ` : '');
 };
 
+// After new or moved photos, a second AI looks at them: see photos.md. The AI that chose them often believes their names.
+const FEW_PHOTOS = 3;
+const photosIn = html => {
+  const tags = /<img\b[^>]*(?:picture:|folder:|data:image)[^>]*>/gi; // a photo that the page's script adds is only a file name
+  return new Set([...html.match(tags) || [], ...[...html.replace(tags, '').matchAll(/[^"'`\/\\<>\n]+\.(?:jpe?g|png|webp|gif)(?=["'`])/gi)].map(m => m[0])]);
+};
+const newPhotos = (html, before) => { const old = photosIn(before || ''); return [...photosIn(html || '')].filter(photo => !old.has(photo)).length; };
+const photoNote = (n, sheets) => n < FEW_PHOTOS ? '' : `You added or moved ${n} photos. When all photos are in, have them checked once: call task with subagent_type "photos" and give it only the title and ${sheets.length > 1 ? 'these photo sheets' : 'this photo sheet'}: ${sheets.join(' , ')} . Then replace the ones it calls wrong. `;
+
 // Extra steps, given at the moment they matter.
 function advice(a) {
   const html = artifacts.readHtml(a.id, a.version) || '', lost = lostNote(html);
@@ -157,9 +166,9 @@ function advice(a) {
   return "For this 3D model, run stage.check() in the browser tools and fix what it reports. Then run stage.view('front'), stage.view('left') and stage.view('top') with a screenshot of each. ";
 }
 
-const shown = a => `Version ${a.version} of "${a.title}" is now shown to the user. Before you answer, check it in the browser tools at http://127.0.0.1:5162/page/${a.id}/${a.version} . ${advice(a)}Artifact id: ${a.id}`;
+const shown = a => `Version ${a.version} of "${a.title}" is now shown to the user. Before you answer, check it in the browser tools at http://127.0.0.1:5162/page/${a.id}/${a.version} . ${advice(a)}${photoNote(newPhotos(artifacts.readHtml(a.id, a.version), artifacts.readHtml(a.id, a.version - 1)), [`${SHEET}${a.id}/${a.version}`])}Artifact id: ${a.id}`;
 
-const PAGE = 'http://127.0.0.1:5162/page/';
+const PAGE = 'http://127.0.0.1:5162/page/', SHEET = 'http://127.0.0.1:5162/photos/';
 const size = i => `${Math.round(i.w)}x${Math.round(i.h)}`;
 function shownBoard(a, items) {
   const frames = items.filter(i => i.type === 'frame');
@@ -169,9 +178,11 @@ function shownBoard(a, items) {
   });
   const lost = artifacts.boardLinks(a.id);
   const files = frames.map(f => lostNote(artifacts.readFrame(a.id, a.version, f.id) || '')).find(Boolean) || '';
+  const added = changed.map(f => ({ f, n: newPhotos(artifacts.readFrame(a.id, a.version, f.id), artifacts.readFrame(a.id, a.version - 1, f.id)) })).filter(x => x.n);
   return `Version ${a.version} of "${a.title}" is now shown to the user. Items on the board:\n${describe(items)}\n`
     + (changed.length ? `Before you answer, open the frames you changed in the browser tools at the frame's size, take a screenshot and fix what is wrong: ${changed.map(f => `${f.title}: ${PAGE}${a.id}/${a.version}/${f.id}`).join(' , ')} . ` : 'No screen has changed, so there is nothing to open in the browser. ')
     + files
+    + photoNote(added.reduce((sum, x) => sum + x.n, 0), added.map(x => `${SHEET}${a.id}/${a.version}/${x.f.id}`))
     + (lost.length ? `These buttons open a screen that is not on the board yet: ${lost.map(l => `data-go="${l.to}" in "${l.from}"`).join(', ')}. Add those screens, or change the names. ` : '')
     + `Artifact id: ${a.id}`;
 }

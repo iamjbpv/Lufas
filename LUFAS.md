@@ -81,7 +81,7 @@ OpenCode is made for any model. Small models on a PC need more help, so Lufas ad
 | Plugin | What it does |
 |---|---|
 | `save-memory.js` | Leaves out the code of pictures and files, and lines that repeat, so they do not fill the chat's memory |
-| `loop-stop.js` | Counts steps that fail in the same way: advice after 3, an order to stop after 5, refused from 7. Then the AI gets one new start with what failed, the first errors and the words of the user. If it gets stuck again, it may only report in words. Browser checks in a row after a change are counted too: advice at 20, 30 and 40, refused after 50 |
+| `loop-stop.js` | Counts steps that fail in the same way: advice after 3, an order to stop after 5, refused from 7. Then the AI gets one new start with what failed, the first errors and the words of the user. If it gets stuck again, it may only report in words. Browser checks in a row after a change are counted too: advice at 20, 30 and 40, refused after 50. Reading files and commands that only read count as checks |
 | `better-summary.js` | Keeps the user's own words under each summary, and tells the AI to mark guesses as guesses |
 | `check-work.js` | Sends the AI back once if it changed a page or code and did not look at it. It gives the addresses of the changed pages. Not when the user said "don't test", or when only a title or note changed |
 | `own-files.js` | Keeps the AI out of the program of Lufas and the saved artifacts, and says which tool to use instead |
@@ -95,7 +95,7 @@ OpenCode is made for any model. Small models on a PC need more help, so Lufas ad
 
 The AI also gets to see every screenshot it takes (`workspace/browser-tools.js`), a screenshot may take 20 seconds (`workspace/browser-page.js`), and an artifact can play videos and sounds from this PC, up to 300 MB each.
 
-**Helpers** are a second AI in a chat of its own. They cannot change files, run commands or start other helpers. The tester starts with `/test` or the Test it button and gets a copy of the chat, or a short version when the chat is more than half full. Research starts with `/research`, or the AI starts it with the `task` tool when the user asks for research. The roles are `tester.md` and `research.md` in `config/opencode`, the work is in `workspace/helpers.js`, and the page is `workspace/helpers-view.js`.
+**Helpers** are a second AI in a chat of its own. They cannot change files, run commands or start other helpers. The tester starts with `/test` or the Test it button and gets a copy of the chat, or a short version when the chat is more than half full. Research starts with `/research`, or the AI starts it with the `task` tool when the user asks for research. The photo check starts with `/photos`, or the AI starts it after it added 3 or more photos to an artifact. It sees them on a photo sheet (`workspace/photo-sheet.js`), 4 large ones at a time with the words of their rows, and the sheet says when a picture is used twice. The roles are `tester.md`, `research.md` and `photos.md` in `config/opencode`, the work is in `workspace/helpers.js`, and the page is `workspace/helpers-view.js`.
 
 ## 4. Telling the truth
 

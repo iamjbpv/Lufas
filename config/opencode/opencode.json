@@ -167,6 +167,20 @@
         "browser_wait_for": "allow"
       }
     },
+    "photos": {
+      "mode": "all",
+      "description": "Looks at every photo of an artifact with fresh eyes and reports which ones do not show what their row names. Use it after you added or moved photos in an artifact, or when the user asks to check the photos. Give it the address of the photo sheet.",
+      "prompt": "{file:./photos.md}",
+      "steps": 60,
+      "permission": {
+        "*": "deny",
+        "browser_navigate": "allow",
+        "browser_resize": "allow",
+        "browser_tabs": "allow",
+        "browser_take_screenshot": "allow",
+        "browser_wait_for": "allow"
+      }
+    },
     "research": {
       "mode": "all",
       "description": "Looks something up on several websites and brings back a short answer with links. Use it when the user asks for research, or wants things from the web compared. Not for one page, for the user's own files, or for something you can answer yourself.",
@@ -194,7 +208,8 @@
     "edit": "allow",
     "task": {
       "*": "deny",
-      "research": "allow"
+      "research": "allow",
+      "photos": "allow"
     },
     "bash": {
       "*": "ask",

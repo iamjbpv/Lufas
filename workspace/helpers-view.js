@@ -1,14 +1,16 @@
 // The helpers on the page: the / menu, starting one, its row in the list, its answer and the Test it button.
-// helpers.js on the server does the work. The kinds are tester and research.
+// helpers.js on the server does the work. The kinds are tester, research and photos.
 'use strict';
 
 const COMMANDS = [
   { name: '/research', kind: 'research', does: 'A second AI looks it up on the web and brings back a short answer.' },
+  { name: '/photos', kind: 'photos', does: 'A second AI looks at each photo and says which do not match.' },
   { name: '/test', kind: 'tester', does: 'A second AI tries what was built. Add a question to test one thing.' },
 ];
 const WORDS = {
   tester: { name: 'Tester', open: 'Open the tester’s chat', stop: 'Stop the tester', working: 'Tester (working). The report comes here when it is done.', stopped: 'You stopped the tester, so there is no report.' },
   research: { name: 'Research', open: 'Open the research chat', stop: 'Stop the research', working: 'Research (working). The answer comes here when it is done.', stopped: 'You stopped the research, so there is no answer.' },
+  photos: { name: 'Photo check', open: 'Open the photo check', stop: 'Stop the photo check', working: 'Photo check (working). The report comes here when it is done.', stopped: 'You stopped the photo check, so there is no report.' },
 };
 const mini = (text, onclick, primary) => el('button', { type: 'button', textContent: text, className: primary ? 'primary' : '', onclick });
 const helperPart = (m, note) => [...m.parts.values()].map(e => e.data).find(p => p.metadata?.helper && p.metadata.note === note);
@@ -60,11 +62,13 @@ async function startHelper(kind, ask = '') {
   if (chat.helper) return showError('This is the chat of a helper. Write here what it should do, without a command.');
   if (kind === 'research' && !ask) return showError('Write what to look up behind /research.');
   if (kind === 'tester' && !id) return showError('There is nothing to test in this chat yet. Make an app or a page first.');
+  if (kind === 'photos' && !id) return showError('There is no artifact in this chat yet, so there are no photos to check.');
   if (chat.busy) return showError(`The AI is still working. Wait until it is done, or press Stop. Then type ${command} again.`);
   if (chat.pictures.length || chat.files.length) return showError(`Files cannot be sent with ${command}. Remove them first.`);
   if (!model) return showError('No AI model was found. Check that opencode is running.');
   if (!isInstalled(model)) return showError(`${model.name} cannot run. ${chat.ollamaOff || 'It is not installed'}. Choose another model.`);
   if (!model.tools) return showError(`${model.name} can only chat, so it cannot do this. Choose another model.`);
+  if (kind === 'photos' && !model.pictures) return showError(`${model.name} cannot see pictures. Choose another model.`);
   if (!isOnline(model) && cardBusy3d()) return showError('The 3D AI is using the graphics card. Wait until it is ready, or press Cancel.');
   const draft = { since: Date.now(), node: el('div', { className: 'user' }, el('div', { textContent: `${command} ${ask}`.trim() })) };
   const byHand = commandIn(typed.trim());
@@ -94,7 +98,7 @@ async function startHelper(kind, ask = '') {
     if (chat.id === id) {
       if (byHand && !$('prompt').value) { $('prompt').value = typed; fitPrompt(); }
       drawAll();
-      showError(`The ${kind === 'tester' ? 'tester' : 'research'} did not start. ${error.message}`);
+      showError(`The ${WORDS[kind].name.toLowerCase()} did not start. ${error.message}`);
     }
   } finally {
     if (chat.sending === draft) { chat.sending = false; chat.loading = ''; }
@@ -129,8 +133,8 @@ function stopButton(kind, id) {
   return stop;
 }
 
-const RESULT = /^\s*(?:[-*•]\s*)?\**(WORKS|BROKEN|NOT CHECKED)\**\s*:\s*\**\s*(.+)$/i;
-const SHOWN = { WORKS: ['good', '✓ Works'], BROKEN: ['bad', '✕ Broken'], 'NOT CHECKED': ['open', '○ Not checked'] };
+const RESULT = /^\s*(?:[-*•]\s*)?\**(WORKS|BROKEN|NOT CHECKED|RIGHT|WRONG|UNSURE)\**\s*:\s*\**\s*(.+)$/i;
+const SHOWN = { WORKS: ['good', '✓ Works'], BROKEN: ['bad', '✕ Broken'], 'NOT CHECKED': ['open', '○ Not checked'], RIGHT: ['good', '✓ Right'], WRONG: ['bad', '✕ Wrong'], UNSURE: ['open', '○ Unsure'] };
 function readReport(text) {
   const results = [], rest = [];
   for (const line of text.split('\n')) {
@@ -140,7 +144,7 @@ function readReport(text) {
   return { results, rest: rest.join('\n').trim() };
 }
 const checkList = results => el('ul', { className: 'checks' }, ...results.map(r => el('li', {}, el('b', { className: SHOWN[r.kind][0], textContent: SHOWN[r.kind][1] }), el('span', { textContent: r.text }))));
-// The same report in the tester's own chat, or null for other text.
+// The same report in the helper's own chat, or null for other text.
 function ownReport(text) {
   const { results, rest } = readReport(text);
   return results.length ? el('div', { className: 'md' }, checkList(results), rest ? markdown(rest) : '') : null;
@@ -155,27 +159,32 @@ function reportNode({ text, metadata: { helper, id, sites } }) {
   const answer = text.slice(text.indexOf('\n')).trim(), open = openButton(helper, id);
   if (helper === 'research') return answerNode(helper, sitesText(sites), [markdown(answer)], open, mini('Ask AI to use it', () => sendText('Use what the research found.'), true));
   const { results, rest } = readReport(answer);
+  if (helper === 'photos') {
+    const wrong = results.filter(r => r.kind === 'WRONG').length;
+    return answerNode(helper, wrong ? `${wrong} ${wrong === 1 ? 'photo does' : 'photos do'} not match` : results.some(r => r.kind === 'RIGHT') ? 'No wrong photos found' : 'Report', [results.length ? checkList(results) : '', rest ? markdown(rest) : ''], open,
+      wrong ? mini('Ask AI to replace them', () => sendText('Replace the photos that the photo check called wrong. Leave the others as they are.'), true) : '');
+  }
   const broken = results.filter(r => r.kind === 'BROKEN').length;
   const title = broken ? `${broken} ${broken === 1 ? 'problem' : 'problems'} found` : results.some(r => r.kind === 'WORKS') ? 'No problems found' : 'Report';
   return answerNode(helper, title, [results.length ? checkList(results) : '', rest ? markdown(rest) : ''], open,
     broken ? mini('Ask AI to fix it', () => sendText('Fix what the tester found. Then check it yourself.'), true) : '');
 }
 
-// Research that the AI started itself, with the "task" tool. The AI waits for it and uses the answer.
+// Research or a photo check that the AI started itself, with the "task" tool. The AI waits for it and uses the answer.
 function taskNode({ state }) {
-  const id = state.metadata?.sessionId, working = state.status === 'pending' || state.status === 'running';
+  const kind = state.input?.subagent_type === 'photos' ? 'photos' : 'research', id = state.metadata?.sessionId, working = state.status === 'pending' || state.status === 'running';
   const failed = state.status === 'error' || /state="error"/.test(String(state.output).slice(0, 200));
   const answer = /<task_result>\s*([\s\S]*?)\s*<\/task_result>/.exec(state.output || '')?.[1] || state.error || state.output || '';
-  const node = el('details', { className: `step${failed ? ' failed' : ''}` }, el('summary', {}, el('b', { textContent: `Research${working ? ' (working)' : failed ? ' (stopped)' : ''}` }), ` ${state.input?.description || ''}`),
-    el('div', { className: 'body' }, answer ? markdown(answer) : el('p', { className: 'meta', textContent: working ? 'The AI goes on when the answer is there.' : 'There is no answer.' })));
-  return el('div', { className: 'task' }, node, el('div', { className: 'acts' }, id ? openButton('research', id) : '', id && working ? stopButton('research', id) : ''));
+  const node = el('details', { className: `step${failed ? ' failed' : ''}` }, el('summary', {}, el('b', { textContent: `${WORDS[kind].name}${working ? ' (working)' : failed ? ' (stopped)' : ''}` }), ` ${state.input?.description || ''}`),
+    el('div', { className: 'body' }, answer ? (kind === 'photos' && ownReport(answer)) || markdown(answer) : el('p', { className: 'meta', textContent: working ? 'The AI goes on when the answer is there.' : 'There is no answer.' })));
+  return el('div', { className: 'task' }, node, el('div', { className: 'acts' }, id ? openButton(kind, id) : '', id && working ? stopButton(kind, id) : ''));
 }
 
 // The first lines of a helper's own chat: who started it, and what it was given.
 function headNode(kind, { copy, used } = {}, given = '') {
   const back = mini('Back to your chat', () => openSession(chat.dir, chat.helper.of));
   const limit = 'It cannot change your files.';
-  const words = kind === 'research'
+  const words = kind === 'photos' ? `A second AI looks at each photo here and compares it with the words of its row. It does not know your chat. ${limit}` : kind === 'research'
     ? (given ? `A second AI looks this up for you. It knows only your question and your last messages. ${limit}` : `Your AI started this research and wrote the question below. ${limit}`)
     : copy ? `A second AI tests your app here. It has a copy of your chat. ${limit}` : `A second AI tests your app here. Your chat is ${used}% full, so it got a short version. ${limit}`;
   const show = copy && mini('Show the copied chat', () => {

@@ -87,7 +87,7 @@ async function loadChat() {
     ]);
     if (load !== chat.load || id !== chat.id) return;
     chat.messages.clear();
-    chat.helper = session.metadata?.helper ? { kind: session.metadata.helper, of: session.metadata.of } : session.parentID ? { kind: 'research', of: session.parentID } : null;
+    chat.helper = session.metadata?.helper ? { kind: session.metadata.helper, of: session.metadata.of } : session.parentID ? { kind: /\(@photos\b/.test(session.title || '') ? 'photos' : 'research', of: session.parentID } : null;
     chat.reverted = session.revert?.messageID || '';
     $('messages').replaceChildren();
     keepBottom(() => {
@@ -506,7 +506,7 @@ function partNode(m, part) {
   }
   if (part.type === 'text') {
     if (!part.text.trim() || part.synthetic) return null;
-    if (chat.helper?.kind === 'tester' && ownReport(part.text)) return ownReport(part.text);
+    if (chat.helper && chat.helper.kind !== 'research' && ownReport(part.text)) return ownReport(part.text);
     // The AI's own summary of older messages: kept, but folded away.
     return m.info.summary === true ? el('details', { className: 'step' },
       el('summary', { textContent: 'What the AI remembers from earlier' }), el('div', { className: 'body' }, markdown(part.text))) : markdown(part.text);
@@ -972,7 +972,7 @@ function setPlanFirst(on) {
   chat.plan = on && Boolean(chat.canPlan) && !chat.helper;
   $('planFirst').hidden = !chat.canPlan || Boolean(chat.helper);
   $('planFirst').setAttribute('aria-pressed', chat.plan);
-  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
+  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : chat.helper.kind === 'photos' ? 'Ask the photo checker something else' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
 }
 $('planFirst').onclick = () => { setPlanFirst(!chat.plan); $('prompt').focus(); };
 

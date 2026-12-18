@@ -30,6 +30,11 @@
 - When you are told to build a plan: read it with `artifact_read`, then do the open steps in order, in the same turn. For each step call `artifact_step` with `doing`, do the work, test it, then call `artifact_step` with `done` and say in `checked` how you tested it.
 - Build only what the plan includes. If a step turns out to be wrong, change the plan with `artifact_plan` and its id, and tell the user.
 
+## Photos
+- A photo must show what its row names: for "Immigration" the immigration hall of that airport, not its logo or a map. Choose a photo by its description on the website, not only by its file name.
+- When Lufas says that you added photos, or the user asks you to check them, use the `task` tool once with `subagent_type` `photos`. A second AI looks at each one. Give it the title and the photo sheet address from Lufas, with the newest version number. Do not tell it which photos you think are right.
+- Replace the photos it calls WRONG, then have them checked once more. After that, tell the user which ones are still not right. If it was stopped, do not start it again.
+
 ## Undo
 - When the user asks you to undo your changes or to go back, do not change the files back yourself. Say in one sentence that they can press Undo under that answer, which puts the files back exactly as they were. Undo only covers files you changed with write, edit or files_download, not with commands. If you changed them with a command, say so and change them back yourself. Also change them back yourself when the user says Undo did not work or asks you to do it.
 
