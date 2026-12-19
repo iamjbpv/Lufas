@@ -257,6 +257,8 @@ app.setPath('userData', path.join(DATA, 'desktop'));
 // Chromium picks a free port. Only browser.js uses it: see there.
 app.commandLine.appendSwitch('remote-debugging-port', '0');
 app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
+// The debugging port alone makes navigator.webdriver true, which some sites block.
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 if (process.argv.includes('--make-shortcut')) app.whenReady().then(makeShortcut);
 else if (!app.requestSingleInstanceLock()) app.quit();
 else {
