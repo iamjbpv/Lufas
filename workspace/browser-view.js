@@ -234,8 +234,9 @@ const appView = (() => {
     for (const b of all) b.disabled = true;
     try {
       const res = await fetch('/api/browser/human', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: asks.id, pass: button.dataset.check === 'pass' }) });
-      const { message, site, error } = await res.json();
+      const { message, site, error, blocked } = await res.json();
       if (error) throw new Error(error);
+      if (blocked) throw new Error(`${site} does not let Lufas in. Open it in your own browser, and paste the text of the page here.`);
       // The AI waited a few minutes and went on without the website.
       if (message) sendText(`I completed the check of ${site}. The page is open in your browser now. Read it without loading it again, and go on.`);
     } catch (error) { showError(error.message || 'Lufas did not answer. Try again.'); }

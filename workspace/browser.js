@@ -34,7 +34,7 @@ let dialog = null; // an open alert or question
 let userActed = 0;
 const using = new Map(); // chat -> { running, url, until }: the AI of this chat works in the browser
 const checks = new Map(); // target id -> a "prove you're human" check that waits for the user
-const skipped = new Set(); // "chat site" that the user skipped, until the AI ends its turn
+const skipped = new Map(); // "chat site" -> 'skipped' by the user, or 'blocked' by the website, until the AI ends its turn
 const prints = new Set(); // separate stores for pages that become a PDF
 let aiMoves = 0; // rises when the AI opens a page the user asked for
 
@@ -259,7 +259,7 @@ function aiStep(chat, running, url) {
 }
 // The AI ended its turn, or the user stopped it.
 function aiEnded(chat) {
-  for (const key of skipped) if (key.startsWith(`${chat} `)) skipped.delete(key);
+  for (const key of skipped.keys()) if (key.startsWith(`${chat} `)) skipped.delete(key);
   for (const [id, check] of checks) if (check.chat === chat && check.state !== 'late') endCheck(id);
   if (using.delete(chat)) publish();
 }
@@ -287,16 +287,34 @@ function endCheck(id) {
   publish();
 }
 
+// There is nothing to wait for. Trying again only makes such a block last longer.
+function refused(chat, site, id) {
+  skipped.set(`${chat} ${site}`, 'blocked');
+  if (checks.has(id)) endCheck(id);
+  return { state: 'blocked', site };
+}
+// Before a step that opens a website: did it refuse already, or did the user skip it?
+function mayOpen(chat, urls) {
+  for (const url of urls) {
+    if (human.isLocal(url)) continue;
+    const site = human.siteOf(url), state = skipped.get(`${chat} ${site}`);
+    if (state) return { state, site };
+  }
+  return { state: 'none' };
+}
+
 // After each step in the browser. chats: the chat of the AI, and for a helper also the chat that asked it.
 async function findCheck(chat, chats, url) {
   const none = { state: 'none' }, id = socket && pageOf(chat, url), at = tabs.get(id)?.url;
   if (!id || human.isLocal(at)) return none;
   let seen = await look(id);
   if (!seen || (!seen.found && seen.thin)) { await pause(1500); seen = await look(id); }
-  for (let i = 0; seen?.soft && i < 6; i++) { await pause(1000); seen = await look(id) || seen; }
+  for (let i = 0; seen?.soft && i < (seen.auto ? 9 : 6); i++) { await pause(1000); seen = await look(id) || seen; }
+  if ((seen?.blocked || seen?.auto) && tabs.has(id)) return refused(chat, human.siteOf(at), id);
   if (!seen?.found || !tabs.has(id)) { if (checks.has(id)) endCheck(id); return none; }
   const site = human.siteOf(at);
-  if (skipped.has(`${chat} ${site}`)) return { state: 'skipped', site };
+  const before = skipped.get(`${chat} ${site}`);
+  if (before) return { state: before, site };
   for (const [old, check] of checks) if (check.chat === chat) endCheck(old);
   const tab = tabs.get(id);
   checks.set(id, { chat, chats, site, state: 'waiting', since: Date.now(), heard: Date.now(), quiet: tab.quiet, still: false });
@@ -310,6 +328,11 @@ async function waitCheck(id) {
   if (!check) return { state: 'none' };
   check.heard = Date.now();
   const { site } = check;
+  // A check can turn into a refusal while the user tries it.
+  if (check.state === 'waiting' && Date.now() - (check.looked || 0) > 3000) {
+    check.looked = Date.now();
+    if ((await look(id))?.blocked) return refused(check.chat, site, id);
+  }
   if (check.state === 'waiting' && Date.now() - check.since > CHECK_WAIT) {
     const seen = await look(id);
     if (seen && !seen.found) check.state = 'passed';
@@ -329,8 +352,9 @@ async function answerCheck(id, pass) {
   const message = check.state === 'late';
   if (pass) {
     const seen = await look(id);
-    if (!seen || seen.found) { check.still = true; publish(); return { still: true }; }
-  } else skipped.add(`${check.chat} ${check.site}`);
+    if (seen?.blocked && check.state === 'late') { refused(check.chat, check.site, id); return { blocked: true, site: check.site }; }
+    if (!seen || seen.found || seen.blocked) { check.still = true; publish(); return { still: true }; }
+  } else skipped.set(`${check.chat} ${check.site}`, 'skipped');
   if (message) { if (pass) check.quiet = false; endCheck(id); } else { check.state = pass ? 'passed' : 'skipped'; publish(); }
   return { site: check.site, message: message && pass };
 }
@@ -479,4 +503,4 @@ const asksToSee = text => ASKS.some(pattern => pattern.test(text));
 
 process.on('exit', () => chrome?.kill());
 
-module.exports = { IN_WINDOW, aiStep, aiEnded, findCheck, waitCheck, answerCheck, printPage, asksToSee, start: connect, state, watch, input, useChats: find => { findChat = find; } };
+module.exports = { IN_WINDOW, aiStep, aiEnded, mayOpen, findCheck, waitCheck, answerCheck, printPage, asksToSee, start: connect, state, watch, input, useChats: find => { findChat = find; } };

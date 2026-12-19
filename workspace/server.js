@@ -564,7 +564,8 @@ function browserStep(part) {
 // After each step of an AI in the browser: does the website first want to know if a person is there?
 async function humanCheck(req, res) {
   if (req.headers.origin || !/^application\/json/.test(req.headers['content-type'] || '')) return sendJson(res, 403, { error: 'Not allowed' });
-  const { chat, dir, url, wait } = JSON.parse(await readBody(req));
+  const { chat, dir, url, wait, opens } = JSON.parse(await readBody(req));
+  if (Array.isArray(opens)) return sendJson(res, 200, browser.mayOpen(String(chat), opens.slice(0, 20).map(String)));
   if (wait) return sendJson(res, 200, await browser.waitCheck(String(wait)));
   const session = await opencode(`/session/${encodeURIComponent(chat)}`, dir).catch(() => null), asker = session?.metadata?.of || session?.parentID;
   sendJson(res, 200, await browser.findCheck(String(chat), [String(chat), ...(asker ? [asker] : [])], String(url || '')).catch(() => ({ state: 'none' })));

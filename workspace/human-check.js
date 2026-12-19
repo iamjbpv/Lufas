@@ -2,7 +2,7 @@
 // the user, who can do it: see browser.js and config/opencode/plugin/human-check.js.
 'use strict';
 
-// Runs in the page. Returns found, soft (a check that often passes by itself in a few seconds) and thin (little text yet).
+// Runs in the page. Returns blocked (the website refuses this browser, and there is nothing the user could do), found, soft (a check that often passes by itself in a few seconds), auto (one with nothing to click: it passes by itself or never) and thin (little text yet).
 function look() {
   const big = [...document.querySelectorAll('iframe')].filter(f => {
     const box = f.getBoundingClientRect(), style = getComputedStyle(f);
@@ -15,7 +15,10 @@ function look() {
   const soft = Boolean(window._cf_chl_opt) || /^(?:just a moment|one moment, please|checking your browser)/i.test(title);
   // A page with hardly any words that asks for it.
   const words = text.length < 1500 && /(?:verify|confirm|prove|make sure|check)(?: that)? (?:you(?:['’]re| are)|it(?:['’]s| is) (?:actually )?you)[^.]{0,60}(?:human|robot|bot)|(?:are you|not) a (?:robot|bot)\b|(?:complete|solve)[^.]{0,30}(?:captcha|security (?:check|verification))|press (?:&|and) hold|unusual traffic from your/i.test(`${title} ${text}`);
-  return { found: service || soft || words, soft: soft && !service, thin: text.length < 400 };
+  // The check of DataDome says t=bv when it refuses the visit and t=fe when a person can still do it.
+  const blocked = [...document.querySelectorAll('iframe')].some(f => /captcha-delivery\.com\/.*[?&]t=bv\b/i.test(f.src)) || (text.length < 1500 && /sorry, (?:your request has|you have) been blocked/i.test(text));
+  const auto = !blocked && big.some(f => /captcha-delivery\.com\/interstitial\//i.test(f.src));
+  return { blocked, auto, found: service || soft || words, soft: auto || (soft && !service), thin: text.length < 400 };
 }
 
 const isLocal = url => { try { return !/^https?:$/.test(new URL(url).protocol) || /^(?:localhost|127\.0\.0\.1|\[::1\]|.*\.localhost)$/.test(new URL(url).hostname); } catch { return true; } };
