@@ -89,7 +89,8 @@ OpenCode is made for any model. Small models on a PC need more help, so Lufas ad
 | `tool-text.js` | Lets the AI try again when it wrote a tool call as normal text |
 | `notes.js` | Has the AI write the project notes at the end of the summary of a full chat, and gives them to new chats in that folder (`workspace/notes-store.js`) |
 | `undo.js` | Saves each file just before the AI writes, edits or downloads it, for the Undo button (`workspace/undo-store.js`). OpenCode's own undo only works in git folders. It also sends picture downloads by command to `files_download` A new photo never replaces one that was there before: it gets a free name, such as `nagoya-2.jpg`, unless the user asks to replace that file |
-| `photo-check.js` | Lets the photo checker see only the part that was asked for, such as "Day 1" (`workspace/photo-part.js`), and refuses to let it look for new photos |
+| `answer-first.js` | When the newest message of the user is only a question, such as "why still have this?", the AI is told to answer it, and steps that change a page or file are refused until the user writes again. Looking things up still works (`workspace/question.js`). When in doubt it is not a question |
+| `photo-check.js` | Lets the photo checker see only the part that was asked for, such as "Day 1" (`workspace/photo-part.js`), and refuses to let it look for new photos. Also refuses to send the research helper for photos, because it only gets text |
 
 **Undo** under an answer puts the files back as they were before it, after the user sees the list, and folds that part of the chat away. Redo stays until the next message. A file that changed after the AI's answer is left alone. Changes made by commands are not kept.
 
