@@ -123,6 +123,11 @@ const TOOLS = [
       from: { type: 'integer', description: 'For a long page: the character to go on from. The part before says which' } } },
   },
   {
+    name: 'pdf',
+    description: 'Save an artifact page as a PDF file in the Downloads folder of the user. Use it when the user wants a PDF of a page. Do not print it another way.',
+    inputSchema: { type: 'object', properties: { id: text('The artifact id'), version: { type: 'integer', description: 'Leave it out for the newest version' } }, required: ['id'] },
+  },
+  {
     name: 'guide_3d',
     description: 'The rules and helpers for 3D models made with code. Call it once before you write or change any 3D code.',
     inputSchema: { type: 'object', properties: {} },
@@ -255,6 +260,16 @@ async function make3d({ picture, file, title, id }) {
       + `Tell the user this in one sentence and stop. Do not wait, check or build it another way. Picture id: ${data.job.picture}`;
 }
 
+async function savePdf({ id, version }) {
+  let res, data;
+  try {
+    res = await fetch(`${APP}/api/artifacts/pdf`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, version }), signal: AbortSignal.timeout(28000) });
+    data = await res.json();
+  } catch { throw new Error('Lufas did not make the PDF in time. Tell the user to press Save as PDF in the Artifacts tab.'); }
+  if (!res.ok) throw new Error(`The PDF was not made. ${data.error || ''}`);
+  return `Saved: ${data.file} . Tell the user where it is. You have not looked at the PDF, so do not say how it looks.`;
+}
+
 async function call(name, input) {
   const tool = TOOLS.find(t => t.name === name);
   if (!tool) throw new Error(`Unknown tool: ${name}`);
@@ -263,6 +278,7 @@ async function call(name, input) {
   }
   if (name === 'guide_3d') return fs.readFileSync(path.join(__dirname, '..', 'config', 'opencode', 'guide-3d.md'), 'utf8');
   if (name === 'make_3d') return make3d(input);
+  if (name === 'pdf') return savePdf(input);
   const texts = v => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(texts) : [];
   given = texts(input).join('\n');
   if (name === 'create') return shown(artifacts.create(input.title, input.html));

@@ -7,7 +7,7 @@
   --fill: light-dark(#5b43d6, #6d55e8); --on-fill: #ffffff; /* main buttons */
   --accent: light-dark(#5b43d6, #a99bff); --link: light-dark(#3d4fc4, #8fa2ff);
   --error: light-dark(#b3261e, #ff8f8f); --warn: light-dark(#8a5a00, #f0bc5e); --warn-bg: light-dark(#fdf4df, #2b2417); --warn-line: light-dark(#e3c98f, #5d4a22);
-  --add: light-dark(#1f7a4d, #6fd0a0);
+  --wait: light-dark(#b85a00, #ff9d3c); --add: light-dark(#1f7a4d, #6fd0a0);
   --logo: light-dark(#1a1a28, #f1f1f7); --wing: light-dark(#c4314b, #e5566d);
   --shadow-sm: 0 1px 2px light-dark(rgb(26 26 40 / .06), rgb(0 0 0 / .3));
   --shadow-md: 0 1px 2px light-dark(rgb(26 26 40 / .06), rgb(0 0 0 / .3)), 0 8px 24px light-dark(rgb(26 26 40 / .06), rgb(0 0 0 / .25));
@@ -148,9 +148,14 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 /* What the right column shows sits in a rounded frame, except when it fills the window. */
 #artifactFrame, #webScreen, #codeView, .pane > .empty, #paneApp > iframe { width: auto; margin: 0 10px 10px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 #webScreen, .pane > .empty { background: var(--stage); }
+/* Lufas is using this page, or it needs the user there. Outside the border, so the page keeps its place. */
+#webScreen.used { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 0 12px 2px var(--accent); animation: using 2s ease-in-out infinite; }
+#webScreen.waits { border-color: var(--wait); box-shadow: 0 0 0 2px var(--wait); animation: none; }
+@keyframes using { 50% { box-shadow: 0 0 0 2px var(--accent), 0 0 4px 0 var(--accent); } }
 #paneApp > iframe { flex: 1; min-height: 0; }
 .pane.playing > :not(iframe) { display: none !important; } /* Play in an artifact: only the screen */
 .pane.expanded > :is(iframe, #webScreen, #codeView) { margin: 0; border: 0; border-radius: 0; }
+.pane.expanded > #webScreen:is(.used, .waits) { margin: 0 6px 6px; }
 
 /* The logo and the Dark, Light and Auto buttons */
 #appMark { flex: none; margin: 0 10px 0 18px; }
@@ -202,7 +207,7 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 
 /* Animations */
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } .user, .md, .request, .pane.expanded { animation: none; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } #webScreen.used { animation: none; } .user, .md, .request, .pane.expanded { animation: none; } }
 
 /* Scrollbar */
 ::-webkit-scrollbar { width: 8px; }

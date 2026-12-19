@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const artifacts = require('./artifacts.js');
 const browser = require('./browser.js');
+const pdf = require('./pdf.js');
 const files = require('./files.js');
 const models3d = require('./models3d.js');
 const strata = require('./strata.js');
@@ -289,7 +290,7 @@ const artifactServer = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     return res.end(fs.readFileSync(GLB_FILE));
   }
-  const match = /^\/(view|page|save|photos)\/([a-z0-9-]+)\/(\d{1,6})(?:\/([a-z0-9-]{1,40}))?(?:(?<=^\/photos\/.*)\?(?:from=\d{1,4}|only=[^&#\s]{1,120}(?:&from=\d{1,4})?))?$/.exec(req.url);
+  const match = /^\/(view|page|save|photos|print)\/([a-z0-9-]+)\/(\d{1,6})(?:\/([a-z0-9-]{1,40}))?(?:(?<=^\/photos\/.*)\?(?:from=\d{1,4}|only=[^&#\s]{1,120}(?:&from=\d{1,4})?))?$/.exec(req.url);
   const html = req.method === 'GET' && req.headers.host === `127.0.0.1:${ARTIFACT_PORT}` && match
     ? (match[1] === 'view' ? artifacts.readMeta(match[2]) : artifacts.readFrame(match[2], Number(match[3]), match[4])) : null;
   if (html === null) {
@@ -309,6 +310,7 @@ const artifactServer = http.createServer((req, res) => {
     'Referrer-Policy': 'no-referrer',
   });
   if (match[1] === 'photos') return res.end(`${artifacts.withMedia(artifacts.withModel(match[2], html), `http://${ARTIFACT_HOST}/media/`)}\n<script>${fs.readFileSync(path.join(__dirname, 'photo-sheet.js'), 'utf8')}</script>`); // for the photo checker
+  if (match[1] === 'print') return res.end(`${artifacts.withMedia(artifacts.withModel(match[2], html), `http://${ARTIFACT_HOST}/media/`)}\n<script>${fs.readFileSync(path.join(__dirname, 'print-page.js'), 'utf8')}</script>`); // for pdf.js
   res.end(view ? fs.readFileSync(path.join(__dirname, 'viewer.html')) : withHelper(artifacts.withMedia(artifacts.withModel(match[2], html), `http://${ARTIFACT_HOST}/media/`)));
 });
 
@@ -333,6 +335,29 @@ function downloadArtifact(res, id, version) {
   const html = artifacts.readHtml(id, version);
   if (html === null) return sendJson(res, 404, { error: 'Artifact not found' });
   sendPage(res, artifacts.withModel(id, html), `${id}-v${version}.html`);
+}
+
+async function makePdf(id, version) {
+  const meta = artifacts.readMeta(id), at = version || meta?.version;
+  if (!meta) throw new Error(`There is no artifact with id "${id}".`);
+  if (meta.kind && meta.kind !== 'page') throw new Error('Only a page can be saved as PDF, not a board, a plan or a 3D model.');
+  if (artifacts.readHtml(id, at) === null) throw new Error(`There is no version ${at} of this artifact.`);
+  return { bytes: await pdf.make(`http://${ARTIFACT_HOST}/print/${id}/${at}`), name: pdf.nameFor(meta.title, at) };
+}
+async function downloadPdf(res, id, version) {
+  let made;
+  try { made = await makePdf(id, version); } catch (error) { return sendJson(res, 400, { error: error.message }); }
+  res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(made.name)}`, 'X-Content-Type-Options': 'nosniff' });
+  res.end(made.bytes);
+}
+// The AI's artifact_pdf tool. It cannot show a save window, so the file goes into Downloads.
+async function savePdf(req, res) {
+  if (req.headers.origin || !/^application\/json/.test(req.headers['content-type'] || '')) return sendJson(res, 403, { error: 'Not allowed' });
+  try {
+    const { id, version } = JSON.parse(await readBody(req));
+    const made = await makePdf(String(id), Number(version) || 0);
+    sendJson(res, 200, { file: pdf.keep(made.bytes, made.name) });
+  } catch (error) { sendJson(res, 400, { error: error.message }); }
 }
 
 function downloadModel(res, id, version) {
@@ -530,6 +555,26 @@ async function revive(chat, dir) {
     }
   } finally { reviving.delete(provider); }
 }
+// The Browser tab shows which page the AI is using.
+function browserStep(part) {
+  if (part?.type !== 'tool' || !/^browser_/.test(part.tool || '') || !['running', 'completed', 'error'].includes(part.state?.status)) return;
+  const { status, input, output } = part.state;
+  browser.aiStep(part.sessionID, status === 'running', /Page URL: (\S+)/.exec(output || '')?.[1] || (status === 'running' && input?.url) || '');
+}
+// After each step of an AI in the browser: does the website first want to know if a person is there?
+async function humanCheck(req, res) {
+  if (req.headers.origin || !/^application\/json/.test(req.headers['content-type'] || '')) return sendJson(res, 403, { error: 'Not allowed' });
+  const { chat, dir, url, wait } = JSON.parse(await readBody(req));
+  if (wait) return sendJson(res, 200, await browser.waitCheck(String(wait)));
+  const session = await opencode(`/session/${encodeURIComponent(chat)}`, dir).catch(() => null), asker = session?.metadata?.of || session?.parentID;
+  sendJson(res, 200, await browser.findCheck(String(chat), [String(chat), ...(asker ? [asker] : [])], String(url || '')).catch(() => ({ state: 'none' })));
+}
+// The user did the check, or goes on without this website.
+async function humanAnswer(req, res) {
+  if (!fromUser(req)) return sendJson(res, 403, { error: 'Not allowed' });
+  const { id, pass } = JSON.parse(await readBody(req));
+  sendJson(res, 200, await browser.answerCheck(String(id), Boolean(pass)));
+}
 async function watchChats() {
   try {
     const res = await fetch(`${OPENCODE}/global/event`);
@@ -540,10 +585,14 @@ async function watchChats() {
       const lines = rest.split('\n');
       rest = lines.pop();
       for (const line of lines) {
-        if (!line.startsWith('data:') || !line.includes('"session.status"')) continue;
+        if (!line.startsWith('data:')) continue;
+        const step = line.includes('"message.part.updated"') && line.includes('"browser_');
+        if (!step && !line.includes('"session.status"')) continue;
         let event;
         try { event = JSON.parse(line.slice(5)); } catch { continue; }
         const { type, properties } = event.payload || {};
+        if (step && type === 'message.part.updated') browserStep(properties.part);
+        if (type === 'session.status' && properties.status?.type === 'idle') browser.aiEnded(properties.sessionID);
         if (type === 'session.status' && properties.status?.type === 'idle') helpers.ended(properties.sessionID, event.directory).catch(() => {});
         if (type === 'session.status' && properties.status?.type === 'retry' && LOST.test(properties.status.message)) revive(properties.sessionID, event.directory).catch(() => {});
       }
@@ -781,10 +830,15 @@ const server = http.createServer(async (req, res) => {
     }
     const download = /^\/api\/artifacts\/([a-z0-9-]+)\/(\d{1,6})$/.exec(route);
     if (req.method === 'GET' && download) return downloadArtifact(res, download[1], Number(download[2]));
+    const printed = /^\/api\/artifacts\/([a-z0-9-]+)\/(\d{1,6})\/pdf$/.exec(route);
+    if (req.method === 'GET' && printed) return await downloadPdf(res, printed[1], Number(printed[2]));
+    if (req.method === 'POST' && route === '/api/artifacts/pdf') return await savePdf(req, res);
     const model = /^\/api\/artifacts\/([a-z0-9-]+)\/(\d{1,6})\/3d$/.exec(route);
     if (req.method === 'GET' && model) return downloadModel(res, model[1], Number(model[2]));
     if (req.method === 'GET' && route === '/api/browser') return sendJson(res, 200, browser.state());
     if (req.method === 'GET' && route === '/api/browser/stream') return browser.watch(res, (url.searchParams.get('chat') || '').slice(0, 80), url.searchParams.has('real'));
+    if (req.method === 'POST' && route === '/api/browser/check') return await humanCheck(req, res);
+    if (req.method === 'POST' && route === '/api/browser/human') return await humanAnswer(req, res);
     if (req.method === 'POST' && route === '/api/browser/input') return await browserInput(req, res);
     if (req.method === 'GET' && route === '/api/3d') return sendJson(res, 200, await models3d.state());
     if (req.method === 'POST' && route === '/api/3d/pick') return await pick3d(req, res);

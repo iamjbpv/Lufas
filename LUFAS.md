@@ -90,6 +90,7 @@ OpenCode is made for any model. Small models on a PC need more help, so Lufas ad
 | `notes.js` | Has the AI write the project notes at the end of the summary of a full chat, and gives them to new chats in that folder (`workspace/notes-store.js`) |
 | `undo.js` | Saves each file just before the AI writes, edits or downloads it, for the Undo button (`workspace/undo-store.js`). OpenCode's own undo only works in git folders. It also sends picture downloads by command to `files_download` A new photo never replaces one that was there before: it gets a free name, such as `nagoya-2.jpg`, unless the user asks to replace that file |
 | `answer-first.js` | When the newest message of the user is only a question, such as "why still have this?", the AI is told to answer it, and steps that change a page or file are refused until the user writes again. Looking things up still works (`workspace/question.js`). When in doubt it is not a question |
+| `human-check.js` | After each step in the browser, asks Lufas if the website only shows a "prove you're human" check (`workspace/human-check.js`). If so, the step waits up to 5 minutes while the user completes it and presses Continue or Skip (`workspace/browser.js`). No new message is needed, so it also works for helpers. Lufas never does or avoids such a check itself |
 | `photo-check.js` | Lets the photo checker see only the part that was asked for, such as "Day 1" (`workspace/photo-part.js`), and refuses to let it look for new photos. Also refuses to send the research helper for photos, because it only gets text |
 
 **Undo** under an answer puts the files back as they were before it, after the user sees the list, and folds that part of the chat away. Redo stays until the next message. A file that changed after the AI's answer is left alone. Changes made by commands are not kept.
@@ -233,7 +234,8 @@ Checked on 17 December 2026. This is a quick search, not legal advice.
 5. **True states.** The end-of-work record and the six states above.
 6. **Desktop app,** made with Electron.
    - Done: its own window and desktop icon, which start and stop everything.
-   - Done: a real browser in the Browser tab, with tabs that can be dragged. The AI controls it too. It cannot reach the Lufas window.
+   - Done: a real browser in the Browser tab, with tabs that can be dragged. The AI controls it too. It cannot reach the Lufas window. A purple border shows that Lufas is using the page, an orange one that it needs the user.
+   - Done: Save as PDF. The window prints the page (`desktop/print.js`), and with `start.cmd` Chrome does it (`workspace/pdf.js`). `workspace/print-page.js` keeps rows together.
    - Done: one setup file, made with `installer\build.cmd`. Still to do for it: a try on another PC, and a signature.
    - Done: automatic updates from the GitHub releases, in `desktop/update.js`. The steps for a release are in the README.
 7. **Release.** README, screenshots, a try on another PC and a security check.

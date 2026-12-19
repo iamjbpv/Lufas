@@ -82,6 +82,7 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 #webAddress { flex: 1; min-width: 60px; }
 #webDialogText { flex: 1; align-self: center; max-height: 90px; overflow: auto; white-space: pre-wrap; }
 #webScreen { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; outline-offset: -2px; }
+#webScreen:focus-visible { outline-color: var(--dim); } /* purple means that Lufas uses the page */
 #webPicture { flex: none; max-width: 100%; max-height: 100%; }
 #webPicture:not([src]) { visibility: hidden; }
 .dragging #webPicture { pointer-events: none; }
@@ -221,6 +222,12 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 
 /* Pages the AI uses in the background */
 #webQuiet { flex: none; height: 28px; margin-left: auto; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--dim); font-size: 12px; }
+#webUsing { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
+#webUsing[hidden], #webCheck[hidden], #humanCheck[hidden] { display: none; }
+#webQuiet:not([hidden]) ~ #webUsing { margin-left: 4px; }
+#webUsing button { height: 26px; font-size: 12px; }
+#webCheckText { flex: 1; align-self: center; color: var(--wait); font-weight: 600; }
+#humanCheck { border-color: var(--wait); }
 #webQuiet:hover { color: var(--accent); }
 #webQuiet:not([hidden]) + #apps { margin-left: 0; }
 

@@ -327,6 +327,7 @@ function showArtifact(id, version) {
   $('artifactVersion').value = artifactVersion;
   // On a board, each frame has its own download button.
   $('artifactDownload').hidden = item.kind === 'board';
+  $('artifactPdf').hidden = Boolean(item.kind) && item.kind !== 'page';
   $('artifactDownload3d').hidden = item.kind !== 'model';
   drawArtifactTabs();
   // The part after # tells the canvas to be dark or light. Putting the frame back in loads it again, also when only Reload was pressed.
@@ -492,6 +493,23 @@ document.addEventListener('keydown', e => {
 $('artifactDownload').onclick = () => {
   const a = el('a', { href: `/api/artifacts/${artifactId}/${artifactVersion}`, download: '' });
   a.click();
+};
+
+// Always the version that is being shown.
+$('artifactPdf').onclick = async () => {
+  const button = $('artifactPdf'), words = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Making the PDF…';
+  try {
+    const res = await fetch(`/api/artifacts/${artifactId}/${artifactVersion}/pdf`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Try again.');
+    const name = decodeURIComponent(/filename\*=UTF-8''(\S+)/.exec(res.headers.get('content-disposition'))?.[1] || 'Artifact.pdf');
+    const href = URL.createObjectURL(await res.blob());
+    el('a', { href, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+  } catch (error) { showError(`The PDF was not made. ${error.message}`); }
+  button.disabled = false;
+  button.textContent = words;
 };
 
 $('artifactDownload3d').onclick = () => {

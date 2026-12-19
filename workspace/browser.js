@@ -7,6 +7,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const human = require('./human-check.js');
 
 const PORT = Number(process.env.LUFAS_BROWSER_PORT) || 5163;
 const IN_WINDOW = process.env.LUFAS_BROWSER === 'window';
@@ -31,6 +32,10 @@ let size = null; // its width and height in page pixels
 let room = null; // the width and height of the Browser tab, so the page fills it
 let dialog = null; // an open alert or question
 let userActed = 0;
+const using = new Map(); // chat -> { running, url, until }: the AI of this chat works in the browser
+const checks = new Map(); // target id -> a "prove you're human" check that waits for the user
+const skipped = new Set(); // "chat site" that the user skipped, until the AI ends its turn
+const prints = new Set(); // separate stores for pages that become a PDF
 let aiMoves = 0; // rises when the AI opens a page the user asked for
 
 /* Starting Chrome and staying connected */
@@ -80,6 +85,8 @@ async function connect() {
     for (const { reject } of waiting.values()) reject(new Error('Chrome closed'));
     waiting.clear();
     tabs.clear();
+    checks.clear();
+    prints.clear();
     current = session = '';
     size = dialog = null;
     publish();
@@ -108,6 +115,7 @@ function receive({ id, result, error, method, params, sessionId }) {
   if (method === 'Target.targetCreated' || method === 'Target.targetInfoChanged') return noteTab(params.targetInfo);
   if (method === 'Target.targetDestroyed') {
     const gone = tabs.get(params.targetId);
+    checks.delete(params.targetId);
     if (!tabs.delete(params.targetId)) return;
     // Next comes another page of the same chat, if it has one.
     const same = [...tabs].filter(([, t]) => t.owner === gone.owner).pop();
@@ -132,6 +140,7 @@ function receive({ id, result, error, method, params, sessionId }) {
 /* Tabs */
 
 function noteTab(info) {
+  if (prints.has(info.browserContextId)) return;
   if (info.type !== 'page' || /^(devtools|chrome-extension):/.test(info.url)) return;
   const before = tabs.get(info.targetId);
   const byUser = Date.now() - userActed < USER_PAUSE;
@@ -206,7 +215,7 @@ const write = (view, event, data) => view.write(`event: ${event}\ndata: ${data}\
 function state() {
   return {
     ready: Boolean(socket), problem, current, dialog, aiMoves,
-    tabs: [...tabs].map(([id, { url, title, owner, quiet }]) => ({ id, url, title, owner, quiet })),
+    tabs: [...tabs].map(([id, { url, title, owner, quiet }]) => ({ id, url, title, owner, quiet, ai: !checks.has(id) && aiTab(owner) === id, check: shownCheck(id) })),
   };
 }
 
@@ -227,6 +236,131 @@ function watch(res, chat = '', real = false) {
   write(res, 'state', JSON.stringify(state()));
   film();
   res.on('close', () => { viewers.delete(res); still.delete(res); if (viewers.size === still.size) film(); });
+}
+
+/* What the AI does */
+
+const AI_REST = 15000; // ms after its last step in which the page still counts as used by the AI
+// The page that the AI of this chat has in front. Its address comes from the answer of its last step.
+function pageOf(chat, url) {
+  const mine = [...tabs].filter(([, t]) => t.owner === chat);
+  return (mine.filter(([, t]) => t.url === url).pop() || mine.pop())?.[0] || '';
+}
+function aiTab(chat) {
+  const now = using.get(chat);
+  return now && (now.running || Date.now() < now.until) ? pageOf(chat, now.url) : '';
+}
+// A step of the AI in the browser began or ended.
+function aiStep(chat, running, url) {
+  const before = using.get(chat);
+  using.set(chat, { running, url: url || before?.url || '', until: Date.now() + AI_REST });
+  if (!running) setTimeout(publish, AI_REST + 50);
+  publish();
+}
+// The AI ended its turn, or the user stopped it.
+function aiEnded(chat) {
+  for (const key of skipped) if (key.startsWith(`${chat} `)) skipped.delete(key);
+  for (const [id, check] of checks) if (check.chat === chat && check.state !== 'late') endCheck(id);
+  if (using.delete(chat)) publish();
+}
+
+/* A website that first wants to know if a person is there. Only the user answers that. */
+
+const CHECK_WAIT = Number(process.env.LUFAS_CHECK_WAIT) || 5 * 60000; // ms that the AI waits for the user
+const pause = ms => new Promise(done => setTimeout(done, ms));
+const shownCheck = id => { const c = checks.get(id); return c && ['waiting', 'late'].includes(c.state) ? { site: c.site, chats: c.chats, still: c.still } : undefined; };
+
+async function lookAt(id) {
+  const { sessionId } = await send('Target.attachToTarget', { targetId: id, flatten: true });
+  try {
+    const { result } = await Promise.race([send('Runtime.evaluate', { expression: human.LOOK, returnByValue: true }, sessionId), pause(5000).then(() => ({}))]);
+    return result?.value || { found: false };
+  } finally { send('Target.detachFromTarget', { sessionId }).catch(() => {}); }
+}
+// While the page is loading, it cannot be read. Then this does not know.
+const look = id => lookAt(id).catch(() => null);
+
+function endCheck(id) {
+  const check = checks.get(id), tab = tabs.get(id);
+  checks.delete(id);
+  if (tab && check?.quiet) tab.quiet = true;
+  publish();
+}
+
+// After each step in the browser. chats: the chat of the AI, and for a helper also the chat that asked it.
+async function findCheck(chat, chats, url) {
+  const none = { state: 'none' }, id = socket && pageOf(chat, url), at = tabs.get(id)?.url;
+  if (!id || human.isLocal(at)) return none;
+  let seen = await look(id);
+  if (!seen || (!seen.found && seen.thin)) { await pause(1500); seen = await look(id); }
+  for (let i = 0; seen?.soft && i < 6; i++) { await pause(1000); seen = await look(id) || seen; }
+  if (!seen?.found || !tabs.has(id)) { if (checks.has(id)) endCheck(id); return none; }
+  const site = human.siteOf(at);
+  if (skipped.has(`${chat} ${site}`)) return { state: 'skipped', site };
+  for (const [old, check] of checks) if (check.chat === chat) endCheck(old);
+  const tab = tabs.get(id);
+  checks.set(id, { chat, chats, site, state: 'waiting', since: Date.now(), heard: Date.now(), quiet: tab.quiet, still: false });
+  tab.quiet = false;
+  publish();
+  return { state: 'waiting', site, id };
+}
+// The AI's step asks each second if the user is done.
+async function waitCheck(id) {
+  const check = checks.get(id);
+  if (!check) return { state: 'none' };
+  check.heard = Date.now();
+  const { site } = check;
+  if (check.state === 'waiting' && Date.now() - check.since > CHECK_WAIT) {
+    const seen = await look(id);
+    if (seen && !seen.found) check.state = 'passed';
+    else if (check.chats.length > 1) { endCheck(id); return { state: 'late', site }; } // a helper goes on alone
+    else { check.state = 'late'; publish(); }
+  }
+  if (['passed', 'skipped'].includes(check.state)) {
+    if (check.state === 'passed') check.quiet = false;
+    endCheck(id);
+  }
+  return { state: check.state, site, id };
+}
+// The user pressed Continue or Skip. message: the AI no longer waits, so it needs a message.
+async function answerCheck(id, pass) {
+  const check = checks.get(id);
+  if (!check) return {};
+  const message = check.state === 'late';
+  if (pass) {
+    const seen = await look(id);
+    if (!seen || seen.found) { check.still = true; publish(); return { still: true }; }
+  } else skipped.add(`${check.chat} ${check.site}`);
+  if (message) { if (pass) check.quiet = false; endCheck(id); } else { check.state = pass ? 'passed' : 'skipped'; publish(); }
+  return { site: check.site, message: message && pass };
+}
+// The step was stopped, or the engine is gone.
+setInterval(() => { for (const [id, check] of checks) if (check.state !== 'late' && Date.now() - check.heard > 20000) endCheck(id); }, 5000).unref();
+
+/* A page as PDF, in a store of its own, so it is not among the pages of the Browser tab. Not for the Lufas window: see pdf.js */
+
+async function printPage(url, { width, ready, options }) {
+  if (!socket) throw new Error(problem || 'The browser is not ready yet. Try again in a moment.');
+  const { browserContextId } = await send('Target.createBrowserContext', { disposeOnDetach: true });
+  prints.add(browserContextId);
+  try {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await send('Page.navigate', { url }, sessionId);
+    let layout;
+    for (let i = 0; !layout && i < 100; i++) {
+      await pause(200);
+      const { result } = await send('Runtime.evaluate', { expression: ready, awaitPromise: true, returnByValue: true }, sessionId).catch(() => ({}));
+      layout = result?.value;
+    }
+    if (!layout) throw new Error('The page did not load.');
+    const { data } = await send('Page.printToPDF', options(layout), sessionId);
+    return Buffer.from(data, 'base64');
+  } finally {
+    send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+    setTimeout(() => prints.delete(browserContextId), 5000);
+  }
 }
 
 /* What the user does in the tab */
@@ -345,4 +479,4 @@ const asksToSee = text => ASKS.some(pattern => pattern.test(text));
 
 process.on('exit', () => chrome?.kill());
 
-module.exports = { asksToSee, start: connect, state, watch, input, useChats: find => { findChat = find; } };
+module.exports = { IN_WINDOW, aiStep, aiEnded, findCheck, waitCheck, answerCheck, printPage, asksToSee, start: connect, state, watch, input, useChats: find => { findChat = find; } };

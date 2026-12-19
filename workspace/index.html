@@ -51,6 +51,14 @@
   </header>
   <div id="messages" tabindex="0" aria-label="Messages"></div>
   <div id="requests"></div>
+  <div id="humanCheck" class="request" role="alert" hidden>
+    <p id="humanCheckText"></p>
+    <div class="buttons">
+      <button type="button" id="humanCheckShow">Show the page</button>
+      <button type="button" data-check="skip">Skip</button>
+      <button type="button" data-check="pass" class="primary">Continue</button>
+    </div>
+  </div>
   <p id="status" role="status" hidden></p>
   <div id="chatError" class="error" role="alert" hidden></div>
   <div id="card3d" role="region" aria-label="3D models" hidden></div>
@@ -117,7 +125,8 @@
     <div id="webTabRow">
       <div id="webTabs" class="tab-strip" role="group" aria-label="Open pages"></div>
       <button type="button" id="webNew" aria-label="New tab" title="New tab" data-icon="plus"></button>
-      <button type="button" id="webQuiet" title="The AI is using pages in the background. Show them here." hidden>Show AI's pages</button>
+      <button type="button" id="webQuiet" title="Lufas is using pages in the background. Show them here." hidden>Show Lufas's pages</button>
+      <div id="webUsing" role="status" hidden><span>Lufas is using this page</span><button type="button" id="webStop">Stop</button></div>
     </div>
     <form id="webBar" class="bar">
       <button type="button" id="webBack" aria-label="Back" title="Back" data-icon="back"></button>
@@ -131,8 +140,13 @@
       <button type="button" id="webDialogNo">Cancel</button>
       <button type="button" id="webDialogYes" class="primary">OK</button>
     </div>
-    <div id="webEmpty" class="empty">The AI's browser appears here when it opens a page.</div>
-    <div id="webScreen" tabindex="0" role="application" aria-label="The AI's browser. Press Shift and Escape to leave it." hidden><img id="webPicture" alt="" draggable="false"></div>
+    <div id="webCheck" class="bar" hidden>
+      <span id="webCheckText"></span>
+      <button type="button" data-check="skip">Skip</button>
+      <button type="button" data-check="pass" class="primary">Continue</button>
+    </div>
+    <div id="webEmpty" class="empty">Lufas's browser appears here when it opens a page.</div>
+    <div id="webScreen" tabindex="0" role="application" aria-label="Lufas's browser. Press Shift and Escape to leave it." hidden><img id="webPicture" alt="" draggable="false"></div>
   </div>
   <div id="paneApp" class="pane" role="tabpanel" aria-labelledby="tabApp" hidden>
     <div id="appTabRow">
@@ -169,6 +183,7 @@
       <button type="button" id="artifactReload" data-icon="reload">Reload</button>
       <button type="button" id="artifactExpand" data-icon="expand">Expand</button>
       <button type="button" id="artifactDownload" data-icon="download">Download</button>
+      <button type="button" id="artifactPdf" data-icon="download">Save as PDF</button>
       <button type="button" id="artifactDownload3d" hidden data-icon="model">Download 3D file</button>
     </div>
     <div id="artifactEmpty" class="empty">Ask for a plan, design, chart, small game or 3D model, and it appears here.</div>

@@ -6,6 +6,7 @@ const { spawn } = require('child_process');
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const browser = require('./browser.js');
 const update = require('./update.js');
+const { print } = require('./print.js');
 const { HOME, USER, NODE, prepare } = require('./folders.js');
 
 const DATA = path.join(USER, '.opencode-home');
@@ -87,7 +88,15 @@ async function startAll() {
   if (!hasEngine) {
     engine = run(path.join(HOME, 'opencode-app', 'node_modules', 'opencode-windows-x64', 'bin', 'opencode.exe'), ['serve', '--port', new URL(ENGINE).port], ENGINE_LOG);
   }
-  if (!hasPage) page = run(NODE, [path.join(HOME, 'workspace', 'server.js')], PAGE_LOG, true);
+  if (!hasPage) {
+    const own = page = run(NODE, [path.join(HOME, 'workspace', 'server.js')], PAGE_LOG, true);
+    // The page asks for a PDF: see workspace/pdf.js.
+    own.on('message', async ask => {
+      if (!ask?.pdf) return;
+      const error = await print(ask).then(() => '', problem => problem.message);
+      if (own.connected) own.send({ pdf: ask.pdf, error });
+    });
+  }
   await Promise.all([until(`${ENGINE}/session`, engine, ENGINE_LOG, 'engine'), until(`${PAGE}/`, page, PAGE_LOG, 'page')]);
 }
 

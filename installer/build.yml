@@ -7,6 +7,7 @@ directories:
 files:
   - main.js
   - browser.js
+  - print.js
   - preload.js
   - folders.js
   - update.js

@@ -36,6 +36,7 @@ const appView = (() => {
   const frontApp = () => apps.find(a => a.id === front);
   // A page the AI uses for itself, a page of another chat, or an artifact that another chat made. The AI's browser is shared, so it is hidden here.
   const isElsewhere = t => {
+    if (t?.check) return !t.check.chats.includes(here); // also a page of a helper that this chat started
     if (t?.owner && t.owner !== here || t?.quiet) return true;
     // The AI checks its artifacts here as bare pages, without the canvas and its controls. The user has them in the Artifacts tab.
     if (/^http:\/\/127\.0\.0\.1:5162\/page\//.test(t?.url || '')) return true;
@@ -47,7 +48,7 @@ const appView = (() => {
   function nameOf(t) {
     if (isBlank(t)) return 'New tab';
     const name = t.title || t.url;
-    return isLocal(t.url) ? `AI's view: ${name}` : name;
+    return isLocal(t.url) ? `Lufas's view: ${name}` : name;
   }
 
   // Pages this chat's AI has open in the background. The user can look at them, for example when one needs a sign-in.
@@ -110,7 +111,7 @@ const appView = (() => {
     }
     covered = over;
     // One pixel inside, so the border stays visible.
-    const where = seen && !over ? { id, x: box.left + 1, y: box.top + 1, width: box.width - 2, height: box.height - 2 } : null;
+    const where = seen && !over ? { id, x: box.left + screen.clientLeft, y: box.top + screen.clientTop, width: screen.clientWidth, height: screen.clientHeight } : null;
     const now = JSON.stringify(where);
     if (now !== placed) { placed = now; window.lufasWindow.place(where); }
   }
@@ -195,10 +196,56 @@ const appView = (() => {
     if (document.activeElement !== $('webAddress')) $('webAddress').value = tab && !isBlank(tab) ? tab.url : '';
     $('webDialog').hidden = !state?.dialog || isElsewhere(currentTab(state));
     $('webDialogText').textContent = state?.dialog?.message || '';
+    drawUse(tab);
     $('webDialogNo').hidden = state?.dialog?.type === 'alert';
     if (!state?.ready) tell(state?.problem || 'The browser is starting…');
     else tell(!tab || isBlank(tab) ? 'Websites open here. Type a web address or a search.' : '');
   }
+
+  /* Who is using the page: Lufas, or does it wait for the user? */
+
+  const waits = () => (shown?.tabs || []).find(t => t.check?.chats.includes(here));
+  let announced = ''; // the check that was brought forward
+  function drawUse(tab) {
+    screen.classList.toggle('used', Boolean(tab?.ai));
+    screen.classList.toggle('waits', Boolean(tab?.check));
+    $('webUsing').hidden = !tab?.ai;
+    const asks = waits(), check = asks?.check;
+    $('webCheck').hidden = !tab?.check;
+    $('humanCheck').hidden = !check;
+    if (!check) { announced = ''; return; }
+    $('webCheckText').textContent = check.still ? `${check.site} still shows the check. Complete it first, then press Continue.` : 'Lufas needs you: complete the check';
+    $('humanCheckText').textContent = check.still ? `${check.site} still shows the check. Complete it in the Browser tab first, then press Continue.`
+      : `${check.site} wants to know if you're human. Complete the check in the Browser tab, then press Continue. Lufas reads the page after that.`;
+    if (announced === asks.id) return;
+    announced = asks.id;
+    showCheck();
+  }
+  function showCheck() {
+    const asks = waits();
+    if (!asks) return;
+    selectTab('tabBrowser');
+    send({ kind: 'tab', id: asks.id });
+  }
+  $('humanCheckShow').onclick = showCheck;
+  for (const button of document.querySelectorAll('[data-check]')) button.onclick = async () => {
+    const asks = waits(), all = document.querySelectorAll('[data-check]');
+    if (!asks) return;
+    for (const b of all) b.disabled = true;
+    try {
+      const res = await fetch('/api/browser/human', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: asks.id, pass: button.dataset.check === 'pass' }) });
+      const { message, site, error } = await res.json();
+      if (error) throw new Error(error);
+      // The AI waited a few minutes and went on without the website.
+      if (message) sendText(`I completed the check of ${site}. The page is open in your browser now. Read it without loading it again, and go on.`);
+    } catch (error) { showError(error.message || 'Lufas did not answer. Try again.'); }
+    for (const b of all) b.disabled = false;
+  };
+  $('webStop').onclick = async () => {
+    $('webStop').disabled = true;
+    try { await api(`/session/${here}/abort`, {}); } catch (error) { showError(error.message); }
+    $('webStop').disabled = false;
+  };
 
   /* The user's own apps */
 
