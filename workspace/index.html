@@ -17,6 +17,8 @@
 <script src="/undo-view.js" defer></script>
 <script src="/notes-view.js" defer></script>
 <script src="/browser-view.js" defer></script>
+<script src="/changes-view.js" defer></script>
+<script src="/apps-view.js" defer></script>
 <script src="/app.js" defer></script>
 <script src="/sidebar.js" defer></script>
 </head>
@@ -47,10 +49,12 @@
     <button type="button" id="sidebarShow" aria-label="Show the chat list" title="Show the chat list" hidden><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 2.8h10.4a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM6 2.8v10.4"/></svg></button>
     <span id="chatFolder"></span>
     <button type="button" id="openOriginal" title="Open this chat in opencode's own page">Open in opencode</button>
+    <button type="button" id="openChanges" aria-pressed="false" title="Show or hide what changed since the last save" hidden><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.500 2H4v12h8V4.500ZM9.500 2v2.500H12M8 6.500v3M6.500 8h3M6.500 11.500h3"/></svg>Changes <span id="changesCount" hidden></span></button>
     <button type="button" id="rightShow" aria-label="Show the right side" title="Show the right side"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 2.8h10.4a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM10 2.8v10.4"/></svg></button>
   </header>
   <div id="messages" tabindex="0" aria-label="Messages"></div>
   <div id="requests"></div>
+  <div id="useApps"></div>
   <div id="humanCheck" class="request" role="alert" hidden>
     <p id="humanCheckText"></p>
     <div class="buttons">
@@ -120,6 +124,7 @@
     <button type="button" role="tab" id="tabArtifacts" aria-controls="paneArtifacts" data-icon="artifacts">Artifacts</button>
     <button type="button" role="tab" id="tabBrowser" aria-controls="paneBrowser" data-icon="web">Browser</button>
     <button type="button" role="tab" id="tabApp" aria-controls="paneApp" data-icon="app">Running App</button>
+    <button type="button" role="tab" id="tabChanges" aria-controls="paneChanges" data-icon="page" hidden>Changes</button>
   </div>
   <div id="paneBrowser" class="pane" role="tabpanel" aria-labelledby="tabBrowser">
     <div id="webTabRow">
@@ -148,6 +153,7 @@
     <div id="webEmpty" class="empty">Lufas's browser appears here when it opens a page.</div>
     <div id="webScreen" tabindex="0" role="application" aria-label="Lufas's browser. Press Shift and Escape to leave it." hidden><img id="webPicture" alt="" draggable="false"></div>
   </div>
+  <div id="paneChanges" class="pane" role="tabpanel" aria-labelledby="tabChanges" hidden></div>
   <div id="paneApp" class="pane" role="tabpanel" aria-labelledby="tabApp" hidden>
     <div id="appTabRow">
       <div id="appTabs" class="tab-strip" role="group" aria-label="Open apps"></div>
@@ -245,5 +251,17 @@
   <div id="adderBody"></div>
 </dialog>
 <template id="mascot"><svg viewBox="0 0 400 397" width="104" height="104" aria-hidden="true"><path fill="#2a1420" d="M150 262C116 180 74 104 16 48C8 98 18 138 44 168C33 167 22 164 12 158C16 196 36 224 66 241C56 244 45 244 34 241C52 282 92 312 150 330Z"></path><g transform="translate(400 0) scale(-1 1)"><path fill="#2a1420" d="M150 262C116 180 74 104 16 48C8 98 18 138 44 168C33 167 22 164 12 158C16 196 36 224 66 241C56 244 45 244 34 241C52 282 92 312 150 330Z"></path></g><path fill="#dc4840" d="M94 150C84 214 84 262 66 306C90 304 108 296 120 282L132 330H268L280 282C292 296 310 304 334 306C316 262 316 214 306 150Z"></path><path fill="#f0917a" d="M166 260H234V340L200 374L166 340Z"></path><path fill="#2a1420" d="M44 402C58 364 104 344 162 332L200 372L238 332C296 344 342 364 356 402Z"></path><path fill="#cf1b38" d="M164 322L200 370L174 396L136 340Z"></path><g transform="translate(400 0) scale(-1 1)"><path fill="#cf1b38" d="M164 322L200 370L174 396L136 340Z"></path></g><path fill="#f8dd3d" d="M187 358H213V384H187Z"></path><path fill="#fdf3e4" d="M114 130L117 206C119 240 140 264 164 285C178 297 190 306 200 309C210 306 222 297 236 285C260 264 281 240 283 206L286 130Z"></path><path fill="#f0917a" d="M114 128H286L283 196C230 178 170 178 117 196Z"></path><g fill="none" stroke="#cf1b38" stroke-width="6"><rect x="119" y="184" width="70" height="52" rx="14"></rect><rect x="211" y="184" width="70" height="52" rx="14"></rect><path d="M189 204Q200 197 211 204"></path></g><path fill="#f8dd3d" d="M200 44C132 44 86 86 86 150C86 208 90 254 60 298C100 290 122 258 128 204C142 190 152 168 158 142C166 168 182 188 206 200C200 178 202 160 210 142C222 168 244 190 272 200C278 256 300 290 340 298C310 254 314 208 314 150C314 86 268 44 200 44Z"></path></svg></template>
+<aside id="changes" aria-labelledby="changesTitle" hidden>
+  <div id="changesHead">
+    <button type="button" id="changesMove" aria-label="Move the window. Drag it, or use the arrow keys." title="Drag to move"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1.200"/><circle cx="10" cy="4" r="1.200"/><circle cx="6" cy="8" r="1.200"/><circle cx="10" cy="8" r="1.200"/><circle cx="6" cy="12" r="1.200"/><circle cx="10" cy="12" r="1.200"/></svg></button>
+    <h2 id="changesTitle">Changes</h2>
+    <select id="changesOf" aria-label="Project" hidden></select>
+    <button type="button" id="changesDock"></button>
+    <button type="button" id="changesClose" aria-label="Close" title="Close"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+  </div>
+  <div id="changesBody"></div>
+  <div id="changesFoot" hidden></div>
+  <div id="changesSize" title="Drag to resize"><svg viewBox="0 0 22 22" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 10l-7 7M17 14l-3 3"/></svg></div>
+</aside>
 </body>
 </html>

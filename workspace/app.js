@@ -11,6 +11,7 @@ let lastList = '';
 
 function rememberSession(dir, id) {
   localStorage.session = id;
+  changesView.reset();
   appView.started(id);
   if (appsOf === '') appsOf = id;
   markCurrent();
@@ -131,7 +132,7 @@ $('recentAll').onclick = () => openFinder('library');
 
 /* Right column tabs */
 
-const TABS = { tabArtifacts: 'paneArtifacts', tabBrowser: 'paneBrowser', tabApp: 'paneApp' };
+const TABS = { tabArtifacts: 'paneArtifacts', tabBrowser: 'paneBrowser', tabApp: 'paneApp', tabChanges: 'paneChanges' };
 function selectTab(id) {
   document.body.classList.remove('solo');
   for (const [tab, pane] of Object.entries(TABS)) {
@@ -139,12 +140,13 @@ function selectTab(id) {
     $(tab).tabIndex = tab === id ? 0 : -1;
     $(pane).hidden = tab !== id;
   }
+  changesView.draw();
 }
 for (const tab of Object.keys(TABS)) {
   $(tab).onclick = () => selectTab(tab);
   $(tab).onkeydown = event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    const all = Object.keys(TABS);
+    const all = Object.keys(TABS).filter(id => !$(id).hidden);
     const other = all[(all.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
     selectTab(other);
     $(other).focus();
@@ -197,11 +199,14 @@ function chatArtifacts() {
 
 async function switchChat(dir, id) {
   const turn = ++switching;
+  if (!id && $('tabChanges').getAttribute('aria-selected') === 'true') selectTab('tabArtifacts'); // a new chat has no changes
   document.body.classList.toggle('solo', !id); // a new chat has nothing to show on the right yet
   seen = null;
   chatReady = false;
   guest = '';
   const loading = openChat(dir, id);
+  changesView.reset();
+  appsUse.load();
   markCurrent();
   noArtifact('', true);
   appView.chat(id);
@@ -209,6 +214,8 @@ async function switchChat(dir, id) {
   await loading;
   if (turn !== switching) return; // another chat was opened meanwhile
   chatReady = true;
+  changesView.reset();
+  appsUse.load();
   syncArtifacts();
   refreshApps();
 }

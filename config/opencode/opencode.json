@@ -134,7 +134,11 @@
         "artifact_update": "deny",
         "artifact_step": "deny",
         "artifact_make_3d": "deny",
-        "files_download": "deny"
+        "files_download": "deny",
+        "apps_open": "deny",
+        "apps_read": "deny",
+        "apps_click": "deny",
+        "apps_type": "deny"
       }
     },
     "tester": {
@@ -185,6 +189,15 @@
       "mode": "all",
       "description": "Writes the project notes of a folder from a copy of a chat. Only Lufas starts it.",
       "prompt": "{file:./notes.md}",
+      "steps": 3,
+      "permission": {
+        "*": "deny"
+      }
+    },
+    "changes": {
+      "mode": "all",
+      "description": "Explains what changed in a project for the Changes window. Only Lufas starts it.",
+      "prompt": "{file:./changes.md}",
       "steps": 3,
       "permission": {
         "*": "deny"
@@ -256,6 +269,15 @@
       ],
       "enabled": true,
       "timeout": 600000
+    },
+    "apps": {
+      "type": "local",
+      "command": [
+        "node",
+        "{env:TINKERDECK_HOME}/workspace/app-tools.js"
+      ],
+      "enabled": true,
+      "timeout": 1200000
     },
     "artifact": {
       "type": "local",

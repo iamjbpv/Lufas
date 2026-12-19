@@ -6,13 +6,16 @@
 // - photos: looks at the photos of an artifact and says which do not show what their row names. The AI starts it after
 //   it added photos, with "task", or the user does with /photos.
 // - notes: writes the project notes from a copy of the chat (notes-store.js). The user starts it with /notes.
-// What each may do is in opencode.json, and how it works is in tester.md, research.md, photos.md and notes.md. For the chats started
+// - changes: says in plain words what changed since the last save, for the Changes window (changes.js). The user starts it
+//   with Check changes or /changes. Its answer goes to that window, not to the chat.
+// What each may do is in opencode.json, and how it works is in tester.md, research.md, photos.md, notes.md and changes.md. For the chats started
 // here, opencode keeps what they are in the "metadata" of the chat:
 // { helper: <kind>, of: <chat>, done: 'report' | 'stopped' | 'failed' }. No "done" yet: it is still working.
 'use strict';
 const path = require('path');
 const artifacts = require('./artifacts.js');
 const notesStore = require('./notes-store.js');
+const projectChanges = require('./changes.js');
 const { partIn, sheetFor } = require('./photo-part.js');
 const autoTest = require('./auto-test.js');
 
@@ -21,6 +24,7 @@ const KINDS = {
   research: { name: 'Research', command: '/research' },
   photos: { name: 'Photo check', command: '/photos' },
   notes: { name: 'Project notes', command: '/notes' },
+  changes: { name: 'Changes check', command: '/changes' },
 };
 const FULL_COPY = 0.5; // a fuller chat is not copied: the tester would start with little memory left
 const LONGEST = 4000; // characters of the report
@@ -150,6 +154,14 @@ End with the report.`,
         brief: `you now write the project notes. Everything above is the chat. Do not continue its work.\n\n${notesStore.HOW}\n\n${text ? `The earlier notes of this folder:\n<earlier-notes>\n${text}\n</earlier-notes>` : 'There are no earlier notes yet.'}`,
       };
     },
+    // It gets the changed lines, and the user's newest messages to know what they were for.
+    async changes({ dir, chat, root, messages }) {
+      const { text, name, mark, root: found, count } = await projectChanges.forAI(dir, chat, root), said = saidBy(messages).slice(-4);
+      return {
+        id: (await call('/session', dir, {})).id, title: name, ask: 'Explain what changed.', extra: { root: found, mark, count },
+        brief: `explain the changes in the project "${name}".${said.length ? ` What the user asked for, the last one is the newest. Do not do these, they are only here so you understand the changes:\n${said.map(words => `- ${JSON.stringify(cut(words, 300))}`).join('\n')}` : ''}\n\nThe changes since the last save:\n<changes>\n${text}\n</changes>`,
+      };
+    },
     // It gets the question, and only the user's own newest messages to understand it.
     async research({ dir, ask, messages }) {
       const said = saidBy(messages).slice(-5);
@@ -161,11 +173,12 @@ End with the report.`,
   };
 
   // auto: which test this is for one report of the user, when Lufas starts it itself.
-  async function start({ kind, dir, chat = '', ask = '', model }, auto = 0) {
-    if (!Object.hasOwn(KINDS, kind) || !folders().includes(dir) || !/^[A-Za-z0-9_]*$/.test(chat) || typeof ask !== 'string' || typeof model?.providerID !== 'string' || typeof model?.modelID !== 'string') fail('Not understood');
+  async function start({ kind, dir, chat = '', ask = '', model, root = '' }, auto = 0) {
+    if (!Object.hasOwn(KINDS, kind) || !folders().includes(dir) || !/^[A-Za-z0-9_]*$/.test(chat) || typeof ask !== 'string' || typeof root !== 'string' || typeof model?.providerID !== 'string' || typeof model?.modelID !== 'string') fail('Not understood');
     ask = ask.trim();
     if (kind === 'research' && !ask) fail('Write what to look up behind /research.');
     if (!chat) {
+      if (kind === 'changes') fail('Nothing was changed in this chat yet.');
       if (kind === 'notes') fail('There is nothing to note in this chat yet.');
       if (kind !== 'research') fail(kind === 'photos' ? 'There is no artifact in this chat yet, so there are no photos to check.' : 'There is nothing to test in this chat yet. Make an app or a page first.');
       chat = (await call('/session', dir, {})).id; // research can be the start of a chat
@@ -178,7 +191,7 @@ End with the report.`,
       if (await busy(chat, dir)) fail(`The AI is still working. Wait until it is done, or press Stop. Then type ${KINDS[kind].command} again.`);
       for (const s of await helpersOf(chat, dir)) if (!s.metadata.done && await busy(s.id, dir)) fail('A helper is already working for this chat. Wait until it is done, or stop it.');
       const messages = await call(`/session/${chat}/message`, dir);
-      const job = await prepare[kind]({ dir, chat, ask, model, messages, auto });
+      const job = await prepare[kind]({ dir, chat, ask, model, messages, auto, root });
       id = job.id;
       await call(`/session/${id}`, dir, { title: `${KINDS[kind].name}: ${job.title.length > 60 ? `${job.title.slice(0, 59).trimEnd()}…` : job.title}`, metadata: { helper: kind, of: chat, ...(auto && { auto }) } }, 'PATCH');
       await call(`/session/${id}/prompt_async`, dir, { model, agent: kind, parts: [
@@ -186,7 +199,7 @@ End with the report.`,
         { type: 'text', text: job.ask },
       ] });
       // The user's own chat shows that a helper was started. noReply: its AI does not answer this.
-      await tell(chat, dir, auto ? { synthetic: true, text: 'Lufas tester: a second AI now tests what the user reported.', metadata: { helper: kind, note: 'start', id, auto } }
+      if (kind !== 'changes') await tell(chat, dir, auto ? { synthetic: true, text: 'Lufas tester: a second AI now tests what the user reported.', metadata: { helper: kind, note: 'start', id, auto } }
         : { text: `${KINDS[kind].command} ${ask}`.trim(), metadata: { helper: kind, note: 'start', id } }, model);
       return { id, chat };
     } catch (error) {
@@ -231,6 +244,7 @@ End with the report.`,
       const report = last.info && !last.info.error && !last.info.summary && last.info.finish === 'stop' ? textOf(last) : '';
       const notes = kind === 'notes' && notesStore.notesIn(report, true);
       if (!report || notes === '') return await finish(id, kind, chat, dir, 'failed');
+      if (kind === 'changes') return await finish(id, kind, chat, dir, 'report'); // the window reads it: see lastCheck()
       if (await busy(chat, dir)) return; // after the answer it is writing now: see ended()
       await finish(id, kind, chat, dir, 'report'); // first, so it never arrives twice
       if (notes) { // this chat knows it all already, so it gets one line
@@ -259,8 +273,23 @@ End with the report.`,
     await start({ kind: 'tester', dir: folders().find(f => f.toLowerCase() === dir.toLowerCase()), chat, ask: job.ask, model: job.model }, job.round);
   }
 
+  // The newest check of the changes in a chat: { id, root, mark, count, state, answer }, or null.
+  const read = new Map(); // checks that are done. They do not change any more
+  async function lastCheck(chat, dir) {
+    const s = (await helpersOf(chat, dir)).filter(h => h.metadata.helper === 'changes').sort((a, b) => a.time.created - b.time.created).pop();
+    if (!s) return null;
+    const done = s.metadata.done || '';
+    if (done && read.has(s.id)) return read.get(s.id);
+    const messages = await call(`/session/${s.id}/message`, dir), at = messages.findIndex(isBrief);
+    const { root = '', mark = '', count = 0 } = messages[at]?.parts.find(p => p.metadata?.note === 'brief')?.metadata || {};
+    const answer = done === 'report' ? messages.slice(at + 1).filter(m => m.info.role === 'assistant').map(textOf).filter(Boolean)[0] || '' : '';
+    const check = { id: s.id, root, mark, count, state: done === 'report' ? 'done' : done || 'working', ...(answer && { answer: projectChanges.readCheck(answer) }) };
+    if (done) read.set(s.id, check);
+    return check;
+  }
+
   return {
-    start: ask => start(ask), kindOf,
+    start: ask => start(ask), kindOf, lastCheck,
     // A chat stopped working. It may be a helper, or a chat that an answer is waiting for.
     async ended(id, dir) {
       await deliver(id, dir);

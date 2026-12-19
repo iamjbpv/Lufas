@@ -7,6 +7,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const browser = require('./browser.js');
 const update = require('./update.js');
 const { print } = require('./print.js');
+const useApps = require('./use-apps.js');
 const { HOME, USER, NODE, prepare } = require('./folders.js');
 
 const DATA = path.join(USER, '.opencode-home');
@@ -28,6 +29,7 @@ let page = null;
 let closing = false;
 let web = null; // the real browser of the Browser tab
 let hasWeb = false;
+let using = null; // the border around a Windows app that Lufas uses
 
 const news = update.create({ log: path.join(DATA, 'update.log'), onReady: version => win?.webContents.send('update:ready', version) });
 
@@ -65,7 +67,7 @@ function run(exe, args, log, stdin) {
   fs.closeSync(out);
   child.ended = false;
   child.on('error', error => { child.ended = true; child.problem = error; });
-  child.on('exit', () => { child.ended = true; if (!closing && win?.isVisible() && child.ready) stopped(); });
+  child.on('exit', () => { child.ended = true; if (child === page) using.close(); if (!closing && win?.isVisible() && child.ready) stopped(); });
   return child;
 }
 
@@ -92,6 +94,7 @@ async function startAll() {
     const own = page = run(NODE, [path.join(HOME, 'workspace', 'server.js')], PAGE_LOG, true);
     // The page asks for a PDF: see workspace/pdf.js.
     own.on('message', async ask => {
+      if (ask && 'apps' in ask) { if (page === own && !closing) using.show(ask.apps); return; }
       if (!ask?.pdf) return;
       const error = await print(ask).then(() => '', problem => problem.message);
       if (own.connected) own.send({ pdf: ask.pdf, error });
@@ -103,6 +106,7 @@ async function startAll() {
 const ended = async (child, ms) => { for (let t = 0; child && !child.ended && t < ms; t += 100) await wait(100); };
 
 async function stopAll() {
+  using.close();
   // The page stops its own programs first: the AI's browser, and Qwen 4 if it is loaded.
   if (page && !page.ended) { try { page.disconnect(); } catch {} }
   if (engine && !engine.ended) spawn('taskkill', ['/PID', String(engine.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => engine.kill());
@@ -136,7 +140,7 @@ async function open() {
   });
   win.once('ready-to-show', () => { if (maximized) win.maximize(); win.show(); });
   win.on('close', onClose);
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; using.close(); });
 
   // Only Lufas opens in this window. Other sites open in the user's own browser.
   win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
@@ -269,5 +273,6 @@ else {
     port: BROWSER_PORT, partition: 'lufas-browser', blockedPorts: [PAGE, ENGINE].map(url => Number(new URL(url).port)),
     onUser: () => win?.webContents.send('browser:user'),
   });
+  using = useApps.create({ answer: what => { if (page && !page.ended && page.connected) page.send({ apps: what }); } });
   app.whenReady().then(() => { Menu.setApplicationMenu(menu()); news.start(); return open(); }); // the updates first, so they can repair a version that does not open
 }

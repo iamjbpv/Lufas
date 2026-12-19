@@ -397,3 +397,63 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 #notes label { display: flex; align-items: center; gap: 8px; margin: 0; }
 .notesLine { margin: 8px 0 0; font-size: 13px; }
 .meta .nothing { display: block; margin-top: 4px; color: var(--error); }
+
+/* Windows apps */
+#useApps { flex: none; }
+.request.allow { background: var(--bg); border-color: var(--accent); }
+.request.allow h3 { font-size: 16px; }
+.request.allow ul { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; padding-left: 20px; }
+#useApps .buttons button { height: 44px; }
+.appLine { display: flex; align-items: center; gap: 8px; margin: 0 12px 8px; padding: 4px 6px 4px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.appLine span { flex: 1; min-width: 0; color: var(--dim); }
+.appLine b { color: var(--text); font-weight: 600; }
+.appLine.live { border-color: var(--accent); }
+.appLine.paused { border-color: var(--wait); }
+.appLine .plainButton { border: 0; background: none; color: var(--accent); }
+
+/* The Changes window: over Lufas, or as a tab in the right column */
+#openChanges { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; font-size: 13px; }
+#openChanges[aria-pressed="true"] { background: var(--active); }
+#changesCount { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--fill); color: var(--on-fill); font-size: 12px; line-height: 20px; text-align: center; }
+#openChanges[hidden], #changesCount[hidden], #tabChanges[hidden], #changes[hidden], #changes [hidden] { display: none; }
+#changes { position: fixed; z-index: 15; display: flex; flex-direction: column; overflow: hidden; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg); }
+#changes.docked { position: static; flex: 1; min-height: 0; width: 100%; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
+#changesHead { display: flex; flex: none; align-items: center; gap: 4px; min-height: 48px; padding: 0 8px; border-bottom: 1px solid var(--line); cursor: move; user-select: none; touch-action: none; }
+#changesHead button { display: grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--dim); }
+#changesHead button:hover { background: var(--hover); color: var(--text); }
+#changesHead #changesMove { cursor: inherit; }
+#changesHead h2 { flex: none; margin: 0; font-size: 15px; font-weight: 600; }
+#changesHead select { min-width: 0; margin-right: auto; border-color: transparent; background-color: transparent; color: var(--dim); text-overflow: ellipsis; }
+#changesHead select:disabled { appearance: none; opacity: 1; padding: 0 6px; pointer-events: none; }
+#changesHead h2:has(+ select[hidden]) { margin-right: auto; }
+.docked > #changesHead { padding-left: 18px; cursor: default; }
+.docked > #changesHead #changesMove, .docked > #changesSize { display: none; }
+#changesBody { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; padding: 16px 18px; overflow-y: auto; overflow-wrap: anywhere; }
+#changesBody p, #changesFoot p { margin: 0; }
+#changes .dim { color: var(--dim); }
+#changes .small { font-size: 12.5px; }
+#changes .live b { color: var(--accent); }
+#changesBody h3 { margin: 0 0 4px; font-size: 17px; line-height: 1.35; font-weight: 600; }
+#changesBody h3 em { color: var(--add); font-style: normal; }
+#changesBody h4 { margin: 0 0 6px; color: var(--dim); font-size: 13px; font-weight: 600; }
+#changesBody .watch { padding: 12px 14px; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; }
+#changesBody .watch b { color: var(--warn); }
+#changesBody .watch p { margin-top: 2px; }
+#changesBody ul { margin: 0; padding: 0; overflow: hidden; list-style: none; border: 1px solid var(--line); border-radius: 10px; }
+#changesBody li + li { border-top: 1px solid var(--line); }
+#changesBody li > div { display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+#changesBody li input { flex: none; width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--fill); }
+#changesBody .file { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 44px; padding: 0; border: 0; background: none; text-align: left; }
+#changesBody .file b { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+#changesBody .file span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+#changesBody .file i { flex: none; font-size: 12.5px; font-style: normal; }
+#changesBody .plus { color: var(--add); }
+#changesBody .minus { color: var(--error); }
+#changesBody li pre { margin: 0; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
+#changesFoot { display: flex; flex: none; flex-direction: column; gap: 10px; padding: 14px 18px 16px; border-top: 1px solid var(--line); }
+#changesFoot button { height: 44px; }
+#changesFoot label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font-size: 13px; }
+#changesFoot label input { width: 100%; height: 40px; color: var(--text); background: var(--bg); font-size: 14px; }
+#changesFoot .row { display: flex; gap: 8px; }
+#changesFoot .row button:last-child { flex: 1; }
+#changesSize { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; color: var(--dim); cursor: nwse-resize; touch-action: none; }
