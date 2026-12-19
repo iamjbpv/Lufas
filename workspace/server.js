@@ -18,6 +18,8 @@ const online = require('./online.js');
 const helperChats = require('./helpers.js');
 const undoStore = require('./undo-store.js');
 const notesStore = require('./notes-store.js');
+const changes = require('./changes.js');
+const useApps = require('./use-apps.js');
 
 const PORT = Number(process.env.PORT) || 5161;
 const ARTIFACT_PORT = Number(process.env.ARTIFACT_PORT) || 5162; // a separate address, so artifacts stay apart from this page
@@ -45,6 +47,8 @@ const FILES = {
   '/attach.js': ['attach.js', 'text/javascript; charset=utf-8'],
   '/helpers-view.js': ['helpers-view.js', 'text/javascript; charset=utf-8'],
   '/undo-view.js': ['undo-view.js', 'text/javascript; charset=utf-8'],
+  '/apps-view.js': ['apps-view.js', 'text/javascript; charset=utf-8'],
+  '/changes-view.js': ['changes-view.js', 'text/javascript; charset=utf-8'],
   '/notes-view.js': ['notes-view.js', 'text/javascript; charset=utf-8'],
   '/auto.js': ['auto.js', 'text/javascript; charset=utf-8'],
   '/make3d.js': ['make3d.js', 'text/javascript; charset=utf-8'],
@@ -111,7 +115,7 @@ async function listSessions() {
         name: await nameOf(s, dir),
         updated: s.time.updated,
         busy: Boolean(status[s.id] && status[s.id].type !== 'idle'),
-        waiting: waiting.has(s.id),
+        waiting: waiting.has(s.id) || useApps.waits(s.id),
         helper: working.get(s.id),
       })));
       return { dir, sessions };
@@ -593,7 +597,7 @@ async function watchChats() {
         try { event = JSON.parse(line.slice(5)); } catch { continue; }
         const { type, properties } = event.payload || {};
         if (step && type === 'message.part.updated') browserStep(properties.part);
-        if (type === 'session.status' && properties.status?.type === 'idle') browser.aiEnded(properties.sessionID);
+        if (type === 'session.status' && properties.status?.type === 'idle') { browser.aiEnded(properties.sessionID); useApps.ended(properties.sessionID); }
         if (type === 'session.status' && properties.status?.type === 'idle') helpers.ended(properties.sessionID, event.directory).catch(() => {});
         if (type === 'session.status' && properties.status?.type === 'retry' && LOST.test(properties.status.message)) revive(properties.sessionID, event.directory).catch(() => {});
       }
@@ -648,6 +652,45 @@ async function undoRequest(req, res, url, kind) {
     try { await opencode(`/session/${chat}/revert`, dir, { messageID: ask.from }); } catch (error) { undoStore.redo(chat); throw error; } // all or nothing
     sendJson(res, 200, done);
   } catch (error) { if (!res.headersSent) sendJson(res, 500, { error: error.message }); }
+}
+
+// Windows apps (use-apps.js). The page reads what is going on and sends the user's answers.
+async function useAppsRequest(req, res, url) {
+  if (req.method === 'GET') return sendJson(res, 200, useApps.state(url.searchParams.get('chat') || ''));
+  if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  let ask;
+  try { ask = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'Not understood' }); }
+  useApps.act(String(ask?.chat || ''), ask || {});
+  sendJson(res, 200, {});
+}
+// One step in an app. The AI's tool calls this, so the request carries no Origin.
+async function useAppsStep(req, res) {
+  if (req.headers.origin) return sendJson(res, 403, { error: 'Not allowed' });
+  let body;
+  try { body = JSON.parse(await readBody(req, 1024 * 1024)); } catch { return res.headersSent || sendJson(res, 400, { error: 'Not understood' }); }
+  sendJson(res, 200, await useApps.step(body));
+}
+
+// The Changes window: what changed since the last save, the lines of one file, and with POST a save (changes.js).
+async function changesRequest(req, res, url) {
+  const post = req.method === 'POST';
+  if (post && !fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  let ask;
+  try { ask = post ? JSON.parse(await readBody(req, 200000)) : Object.fromEntries(url.searchParams); } catch { return sendJson(res, 400, { error: 'Not understood' }); }
+  const dir = readFolders().find(f => f.toLowerCase() === String(ask?.dir || '').toLowerCase()), chat = /^ses_\w+$/.test(ask?.chat || '') ? ask.chat : '';
+  const root = typeof ask?.root === 'string' ? ask.root : '';
+  if (!dir || !chat) return sendJson(res, 400, { error: 'Unknown chat' });
+  try {
+    if (!post && typeof ask.file === 'string') return sendJson(res, 200, { lines: await changes.file(dir, chat, root, ask.file) });
+    if (post) {
+      const status = await opencode('/session/status', dir);
+      if (status[chat] && status[chat].type !== 'idle') return sendJson(res, 409, { error: 'Lufas is still working in this chat. Wait until it is done, or press Stop.' });
+      if (ask.begin === true) await changes.begin(dir, chat, root);
+      else return sendJson(res, 200, { saved: await changes.save(dir, chat, ask) });
+    }
+    const [now, check] = await Promise.all([changes.state(dir, chat, root), helpers.lastCheck(chat, dir)]);
+    sendJson(res, 200, { ...now, check });
+  } catch (error) { if (!res.headersSent) sendJson(res, 400, { error: error.message }); }
 }
 
 // The project notes of a folder: reading them, and saving what the user changed.
@@ -854,6 +897,9 @@ const server = http.createServer(async (req, res) => {
     const action = /^\/api\/3d\/(key|forget-key|confirm)$/.exec(route);
     if (req.method === 'POST' && action) return await tripo3d(req, res, action[1]);
     if (req.method === 'POST' && route === '/api/helper') return await startHelper(req, res);
+    if (route === '/api/use-apps' && ['GET', 'POST'].includes(req.method)) return await useAppsRequest(req, res, url);
+    if (req.method === 'POST' && route === '/api/use-apps/step') return await useAppsStep(req, res);
+    if (route === '/api/changes' && ['GET', 'POST'].includes(req.method)) return await changesRequest(req, res, url);
     if (route === '/api/notes' && ['GET', 'POST'].includes(req.method)) return await notesRequest(req, res, url);
     if (route === '/api/undo' || route === '/api/redo') return await undoRequest(req, res, url, route.slice(5));
     if (req.method === 'POST' && route === '/api/prepare') return await prepareModel(req, res);

@@ -98,7 +98,7 @@ async function loadChat() {
     for (const p of permissions) ask(p);
     for (const q of questions) addRequest('question', q);
     setStatus(status[id] || { type: 'idle' });
-    if (chat.helper && chat.helper.kind !== 'notes' && chat.busy) selectTab('tabBrowser'); // watch it work
+    if (chat.helper && !['notes', 'changes'].includes(chat.helper.kind) && chat.busy) selectTab('tabBrowser'); // watch it work
     // Carry on with the model this chat used last.
     const last = messages.filter(m => m.info.role === 'user').pop()?.info;
     const used = last?.model?.modelID && `${last.model.providerID}/${last.model.modelID}`;
@@ -257,7 +257,7 @@ function setStatus(status) {
   chat.busy = busy;
   chat.sentAt = 0;
   foldSoon();
-  if (finished) { refreshSessions(); loadUndo(); }
+  if (finished) { refreshSessions(); loadUndo(); changesView.load(); appsUse.load(); }
   chat.retry = status.type === 'retry' ? status.message : '';
   chat.retryAt = status.type === 'retry' ? status.next : 0;
   if (chat.retry && /connect/i.test(chat.retry)) loadInstalled(); // why it cannot be reached
@@ -461,7 +461,7 @@ function stepNow(part) {
 
 // "Opened 6 pages, ran 2 commands"
 function stepTotals(parts) {
-  const groups = { pages: 0, commands: 0, changed: new Set(), read: new Set(), searches: 0, browser: 0, saved: new Map(), ticks: 0, other: 0 };
+  const groups = { pages: 0, commands: 0, changed: new Set(), read: new Set(), searches: 0, browser: 0, saved: new Map(), apps: 0, ticks: 0, other: 0 };
   let failed = 0;
   for (const { type, tool, state } of parts) {
     if (type === 'reasoning') continue;
@@ -473,6 +473,7 @@ function stepTotals(parts) {
     else if (tool === 'read') groups.read.add(path);
     else if (/^(glob|grep|websearch)$/.test(tool)) groups.searches++;
     else if (tool.startsWith('browser_')) groups.browser++;
+    else if (tool.startsWith('apps_')) groups.apps++;
     else if (tool === 'artifact_step') groups.ticks++;
     else if (madeIn({ type, tool, state })) { const { id, title } = madeIn({ type, tool, state }); groups.saved.set(id, { title, times: (groups.saved.get(id)?.times || 0) + 1 }); }
     else groups.other++;
@@ -483,6 +484,7 @@ function stepTotals(parts) {
     count(groups.read.size, 'read 1 file', 'read # files'), count(groups.changed.size, 'changed 1 file', 'changed # files'),
     count(groups.commands, 'ran 1 command', 'ran # commands'), count(groups.browser, 'used the browser', 'used the browser # times'),
     ...[...groups.saved.values()].map(({ title, times }) => `saved “${title}”${times > 1 ? ` ${times} times` : ''}`),
+    count(groups.apps, 'used an app', 'used an app # times'),
     count(groups.ticks, 'updated the plan', 'updated the plan # times'),
     count(groups.other, '1 other step', '# other steps'),
   ].filter(Boolean);
@@ -539,6 +541,7 @@ function describeTool(tool, input) {
   if (tool === 'todowrite') return ['To-do list', 'updated'];
   if (tool === 'webfetch') return ['Open page', input.url || ''];
   if (tool === 'task') return ['Helper', input.description || ''];
+  if (tool.startsWith('apps_')) return [{ open: 'Open', read: 'Read', click: 'Press a button in', type: 'Write in' }[tool.slice(5)] || 'Use', { notepad: 'Notepad', calculator: 'Calculator' }[input.app] || ''];
   if (tool.startsWith('browser_')) return ['Browser', [tool.replace(/^browser_(browser_)?/, '').replace(/_/g, ' '), input.url || input.element || input.text].filter(Boolean).join(': ')];
   return [tool, ''];
 }
@@ -553,7 +556,7 @@ function madeIn({ type, tool, state }) {
 function toolNode(part) {
   const { tool, state } = part;
   if (tool === 'task') return taskNode(part);
-  const input = state.input || {};
+  const { lufas, ...input } = state.input || {}; // lufas: added by the use-apps.js plugin
   const [name, detail] = describeTool(tool, input);
   const suffix = { pending: ' (preparing)', running: ' (running)', error: ' (failed)' }[state.status] || '';
   const node = el('details', { className: `step${state.status === 'error' ? ' failed' : ''}` },
@@ -799,7 +802,7 @@ function drawStatus() {
   $('stop').hidden = !chat.busy;
   $('stop').disabled = false;
   let text = '';
-  if (chat.requests.size) text = 'Waiting for your answer';
+  if (chat.requests.size || appsUse.waits()) text = 'Waiting for your answer';
   else if (chat.retry && !chat.sending) text = retryText();
   else if (active) {
     const seconds = chat.startedAt ? Math.round((Date.now() - chat.startedAt) / 1000) : 0;
@@ -989,7 +992,7 @@ function setPlanFirst(on) {
   chat.plan = on && Boolean(chat.canPlan) && !chat.helper;
   $('planFirst').hidden = !chat.canPlan || Boolean(chat.helper);
   $('planFirst').setAttribute('aria-pressed', chat.plan);
-  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : chat.helper.kind === 'photos' ? 'Ask the photo checker something else' : chat.helper.kind === 'notes' ? 'Ask something about these notes' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
+  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : chat.helper.kind === 'photos' ? 'Ask the photo checker something else' : chat.helper.kind === 'notes' ? 'Ask something about these notes' : chat.helper.kind === 'changes' ? 'Ask something about these changes' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
 }
 $('planFirst').onclick = () => { setPlanFirst(!chat.plan); $('prompt').focus(); };
 

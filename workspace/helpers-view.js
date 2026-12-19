@@ -1,17 +1,19 @@
 // The helpers on the page: the / menu, starting one, its row in the list, its answer and the Test it button.
-// helpers.js on the server does the work. The kinds are tester, research, photos and notes.
+// helpers.js on the server does the work. The kinds are tester, research, photos, notes and changes.
 'use strict';
 
 const COMMANDS = [
   { name: '/research', kind: 'research', does: 'A second AI looks it up on the web and brings back a short answer.' },
   { name: '/photos', kind: 'photos', does: 'A second AI looks at each photo and says which do not match.' },
   { name: '/test', kind: 'tester', does: 'A second AI tries what was built. Add a question to test one thing.' },
+  { name: '/changes', kind: 'changes', does: 'A second AI explains what changed since your last save, so you can save it.' },
   { name: '/notes', kind: 'notes', does: 'Writes down what was built and decided. New chats in this folder read it first.' },
 ];
 const WORDS = {
   tester: { name: 'Tester', open: 'Open the tester’s chat', stop: 'Stop the tester', working: 'Tester (working). The report comes here when it is done.', stopped: 'You stopped the tester, so there is no report.' },
   research: { name: 'Research', open: 'Open the research chat', stop: 'Stop the research', working: 'Research (working). The answer comes here when it is done.', stopped: 'You stopped the research, so there is no answer.' },
   photos: { name: 'Photo check', open: 'Open the photo check', stop: 'Stop the photo check', working: 'Photo check (working). The report comes here when it is done.', stopped: 'You stopped the photo check, so there is no report.' },
+  changes: { name: 'Changes check', open: 'Open the changes check', stop: 'Stop the check', working: 'Reading the changes.', stopped: 'You stopped the check.' },
   notes: { name: 'Project notes', open: 'Open the notes chat', stop: 'Stop writing', working: 'Project notes (writing). New chats in this folder will read them first.', stopped: 'You stopped it, so the notes were not saved.' },
 };
 const mini = (text, onclick, primary) => el('button', { type: 'button', textContent: text, className: primary ? 'primary' : '', onclick });
@@ -59,6 +61,10 @@ $('prompt').addEventListener('keydown', event => {
 async function startHelper(kind, ask = '') {
   const model = currentModel(), { dir } = chat;
   let { id } = chat;
+  if (kind === 'changes') { // its answer comes in the Changes window
+    if (commandIn($('prompt').value.trim())) { $('prompt').value = ''; fitPrompt(); }
+    return changesView.check();
+  }
   const typed = $('prompt').value, command = COMMANDS.find(c => c.kind === kind).name;
   if (chat.sending) return;
   if (chat.helper) return showError('This is the chat of a helper. Write here what it should do, without a command.');
@@ -190,7 +196,7 @@ function taskNode({ state }) {
 function headNode(kind, { copy, used, auto } = {}, given = '') {
   const back = mini('Back to your chat', () => openSession(chat.dir, chat.helper.of));
   const limit = 'It cannot change your files.';
-  const words = kind === 'notes' ? `A second AI writes the project notes here. It has a copy of your chat. ${limit}` : kind === 'photos' ? `A second AI looks at each photo here and compares it with the words of its row. It does not know your chat. ${limit}` : kind === 'research'
+  const words = kind === 'changes' ? `A second AI explains here what changed in your project. It got the changed lines, not your chat. ${limit}` : kind === 'notes' ? `A second AI writes the project notes here. It has a copy of your chat. ${limit}` : kind === 'photos' ? `A second AI looks at each photo here and compares it with the words of its row. It does not know your chat. ${limit}` : kind === 'research'
     ? (given ? `A second AI looks this up for you. It knows only your question and your last messages. ${limit}` : `Your AI started this research and wrote the question below. ${limit}`)
     : auto ? `A second AI tests here what you reported. It got the page and your words, not what the AI said about it. ${limit}`
     : copy ? `A second AI tests your app here. It has a copy of your chat. ${limit}` : `A second AI tests your app here. Your chat is ${used}% full, so it got a short version. ${limit}`;
@@ -216,6 +222,8 @@ function madeSomething(messages) {
   }
   return fresh || changed.size >= 3;
 }
+
+const changedFiles = messages => messages.some(m => [...m.parts.values()].some(({ data: p }) => p.type === 'tool' && ['write', 'edit'].includes(p.tool) && p.state.status === 'completed'));
 
 const helperNow = () => sessionData.flatMap(f => f.sessions).find(s => s.id === chat.id)?.helper;
 function drawHelpers() {
@@ -249,7 +257,7 @@ function drawHelpers() {
     if (offer && !last.testNode) {
       const button = mini('Test it', () => startHelper('tester'));
       button.title = 'A second AI tries it in the browser and tells you what works. Same as typing /test.';
-      last.testNode = el('div', { className: 'acts' }, button);
+      last.testNode = el('div', { className: 'acts' }, button, changedFiles(turn) ? mini('Check changes', () => changesView.check()) : '');
     }
     if (offer) last.node.append(last.testNode); // stays the last line
   });

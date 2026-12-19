@@ -8,6 +8,9 @@ files:
   - main.js
   - browser.js
   - print.js
+  - use-apps.js
+  - use-apps-preload.js
+  - use-apps.html
   - preload.js
   - folders.js
   - update.js
