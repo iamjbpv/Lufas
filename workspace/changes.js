@@ -75,7 +75,7 @@ const ENV_FILE = /^\.env(?!\.(?:example|sample|template)$)(?:\..*)?$/i;
 const KEY_FILE = /(?:^id_(?:rsa|ed25519|ecdsa)$|\.(?:pem|key|p12|pfx|kdbx)$|^credentials\.json$)/i;
 const KNOWN_KEY = /\b(?:sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,}|nvapi-[\w-]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const NAMED = /((?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|access[_-]?token|private[_-]?key)["'`]?\s*[:=]\s*)(["'`])([^"'`\s$]{6,})\2/i; // with quotes, so code such as password = input.value does not count
-const EMPTY = /^(?:your|change|example|test|xxx|\*|<|password$|placeholder|dummy)/i;
+const EMPTY = /^(?:kept-by-lufas|your|change|example|test|xxx|\*|<|password$|placeholder|dummy)/i;
 const hasSecret = line => KNOWN_KEY.test(line) || Boolean(NAMED.exec(line) && !EMPTY.test(NAMED.exec(line)[3]));
 const secretName = file => ENV_FILE.test(path.basename(file)) || KEY_FILE.test(path.basename(file));
 function hide(file, line) {

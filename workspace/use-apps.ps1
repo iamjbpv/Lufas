@@ -38,6 +38,10 @@ public static class Win {
   public static string Class(IntPtr window) { var text = new StringBuilder(256); GetClassName(window, text, 256); return text.ToString(); }
   public static string Title(IntPtr window) { var text = new StringBuilder(512); GetWindowText(window, text, 512); return text.ToString(); }
   public static Rect Box(IntPtr window) { Rect box; DwmGetWindowAttribute(window, 9, out box, 16); return box; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr size, StringBuilder text, uint flags, uint wait, out IntPtr result);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+  public static string GetText(IntPtr window) { var text = new StringBuilder(4096); IntPtr result; SendMessageTimeout(window, 0x000D, new IntPtr(4096), text, 2, 5000, out result); return text.ToString(); }
+  public static void Click(IntPtr window) { PostMessage(window, 0x00F5, IntPtr.Zero, IntPtr.Zero); } // does not wait, because a question may come up
   public static bool SetText(IntPtr window, string text) { IntPtr result; return SendMessageTimeout(window, 0x000C, IntPtr.Zero, text, 2, 5000, out result) != IntPtr.Zero; }
   // Is most of the window in sight? Five points of it are looked at.
   public static bool InSight(IntPtr window) {
@@ -59,7 +63,10 @@ $apps = @{
 }
 $kinds = @{ Button = 'button'; SplitButton = 'button'; MenuItem = 'menu'; TabItem = 'tab'; CheckBox = 'checkbox'; RadioButton = 'choice'; ComboBox = 'list'; ListItem = 'item'; Edit = 'field'; Document = 'field'; Text = 'text'; Hyperlink = 'link' }
 $inDialog = 'button', 'checkbox', 'choice', 'list', 'field', 'text', 'link' # not the names of all files in a Save window
+$old = @{ Edit = 'field'; Button = 'button' }
+$ofFile = '1001', '1148', 'FileTypeComboBox', '1', '2' # in a Save or Open window: the name, the type and the buttons
 $seen = @() # the parts that the last answer listed
+$tab = $null # the tab that was in front then
 
 function Find-AppWindows($app) {
   $ids = @(Get-Process -Name $apps[$app].process -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
@@ -90,8 +97,12 @@ function Open-App($app) {
   throw 'The app did not open.'
 }
 
+function Get-Handle($element) { if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Pane) { return [IntPtr]$element.Current.NativeWindowHandle }; return [IntPtr]::Zero }
+
 function Get-Text($element, [int]$most = 200000) {
   $pattern = $null
+  $handle = Get-Handle $element
+  if ($handle -ne [IntPtr]::Zero) { return [Win]::GetText($handle) }
   if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { return [string]$pattern.Current.Value }
   if ($element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { return [string]$pattern.DocumentRange.GetText($most) }
   return ''
@@ -104,8 +115,12 @@ function Read-Window([IntPtr]$window) {
   $dialog = @($own | Where-Object { [Win]::Class($_) -eq '#32770' })[0]
   $roots = if ($dialog) { @($dialog) } else { @($window) + $own }
   $request = New-Object System.Windows.Automation.CacheRequest
-  foreach ($property in $A::NameProperty, $A::ControlTypeProperty, $A::AutomationIdProperty, $A::IsEnabledProperty, $A::IsOffscreenProperty, $A::IsPasswordProperty) { $request.Add($property) }
+  foreach ($property in $A::NameProperty, $A::ControlTypeProperty, $A::AutomationIdProperty, $A::IsEnabledProperty, $A::IsOffscreenProperty, $A::IsPasswordProperty, $A::ClassNameProperty) { $request.Add($property) }
+  # A Save or Open window also lists the files in a folder of the user. Those are private, and there can be very many.
+  $file = $false
+  if ($dialog) { foreach ($id in '1001', '1148') { if ($A::FromHandle($dialog).FindFirst([System.Windows.Automation.TreeScope]::Subtree, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $id)))) { $file = $true } } }
   $script:seen = @()
+  $script:tab = $null
   $found = @{}
   $parts = New-Object System.Collections.ArrayList
   $active = $request.Activate()
@@ -115,15 +130,23 @@ function Read-Window([IntPtr]$window) {
       foreach ($element in $all) {
         $info = $element.Cached
         $kind = $kinds[$info.ControlType.ProgrammaticName -replace '^ControlType\.', '']
-        if (-not $kind -or $info.IsOffscreen -or ($dialog -and $inDialog -notcontains $kind)) { continue }
+        # The old kind of parts, in a Save window for example, come as a pane. Their class says what they are.
+        if ($info.ControlType -eq [System.Windows.Automation.ControlType]::Pane) { $kind = $old[$info.ClassName] }
+        if (-not $kind -or $info.IsOffscreen -or ($dialog -and $inDialog -notcontains $kind) -or ($file -and $ofFile -notcontains $info.AutomationId)) { continue }
         $name = ([string]$info.Name).Trim()
         if (-not $name -and $kind -ne 'field') { if ($kind -eq 'text' -or -not $info.AutomationId) { continue }; $name = $info.AutomationId }
-        $key = ($element.GetRuntimeId() -join '.')
+        try { $key = ($element.GetRuntimeId() -join '.') } catch { continue } # gone in the meantime
         if ($found[$key]) { continue }
         $found[$key] = $true
         $part = @{ ref = $script:seen.Count + 1; kind = $kind; name = $name; id = [string]$info.AutomationId; enabled = [bool]$info.IsEnabled; password = [bool]$info.IsPassword; long = $info.ControlType -eq [System.Windows.Automation.ControlType]::Document }
         if ($kind -eq 'field' -and -not $part.password) { try { $part.text = Get-Text $element } catch { $part.text = '' } }
         if ($kind -eq 'checkbox') { $state = $null; if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$state)) { $part.on = $state.Current.ToggleState -eq 'On' } }
+        if ($kind -eq 'tab') {
+          $state = $null
+          $part.key = $key
+          $part.on = $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$state) -and $state.Current.IsSelected
+          if ($part.on) { $script:tab = $element }
+        }
         $script:seen += $element
         [void]$parts.Add($part)
         if ($parts.Count -ge 150) { break }
@@ -134,6 +157,8 @@ function Read-Window([IntPtr]$window) {
 }
 
 function Get-Part([int]$ref) {
+  # The user went to another tab since the window was read. Nothing may happen there.
+  if ($script:tab -and -not $script:tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'CHANGED' }
   if ($ref -lt 1 -or $ref -gt $script:seen.Count) { throw 'GONE' }
   return $script:seen[$ref - 1]
 }
@@ -142,9 +167,13 @@ function Use-Part([int]$ref) {
   $element = Get-Part $ref
   if (-not $element.Current.IsEnabled) { throw 'OFF' }
   $p = $null
+  $handle = Get-Handle $element
+  if ($handle -ne [IntPtr]::Zero) { [Win]::Click($handle); return }
   $isMenu = $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::MenuItem
   if ($isMenu -and $element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p) -and $p.Current.ExpandCollapseState -ne 'LeafNode') {
-    if ($p.Current.ExpandCollapseState -eq 'Expanded') { $p.Collapse() } else { $p.Expand() }
+    if ($p.Current.ExpandCollapseState -eq 'Expanded') { $p.Collapse(); Start-Sleep -Milliseconds 200 }
+    $p.Expand()
+    return 'menu'
   }
   elseif ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
   elseif ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
@@ -175,7 +204,7 @@ function Answer($ask) {
     'folders' { return @{ home = $env:USERPROFILE; documents = [Environment]::GetFolderPath('MyDocuments'); desktop = [Environment]::GetFolderPath('Desktop') } }
     'open' { if (-not $apps.ContainsKey([string]$ask.app)) { throw 'This app is not allowed.' }; return Open-App $ask.app }
     'read' { return Read-Window $window }
-    'press' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; Use-Part $ask.ref; return @{} }
+    'press' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; return @{ opens = [string](Use-Part $ask.ref) } }
     'type' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; return Set-PartText $ask.ref $ask.text $ask.was }
     'where' {
       if (-not [Win]::IsWindow($window)) { return @{ gone = $true } }
