@@ -9,7 +9,9 @@
 // - Notepad opens all old tabs of the user again. Lufas takes a new window or tab of its own, and neither the AI nor the steps reach the
 //   other tabs: see ownTabs().
 // - Nothing is pressed or typed before the border is on the screen: see marked(). It lies directly on the window of the app.
-// - The app stays behind the work of the user. When Windows does not allow that, the user decides.
+// - An app that opens comes in front once, so the user can watch, but only while the user is looking at Lufas: see bring(). After
+//   that it stays behind the work of the user. When Windows does not allow that, the user decides.
+// - Text is written piece by piece, so the user can follow it: see write(). When they change it in between, Lufas stops writing.
 // - The steps that can lose or send something are asked each time: see pressQuestion() and typeQuestion().
 // - The user's mouse over the app pauses it, Esc or Stop ends it until the next message.
 // - The mouse and the keyboard of the user are never used. The parts of a window are pressed through Windows itself.
@@ -22,9 +24,10 @@ const APPS = {
   // ok: Notepad says so about old files that are gone, and then closes their tab.
   // own: these open a window of their own in front of everything. Lufas does that work itself.
   notepad: { name: 'Notepad', tabs: true, own: /^(?:save|open|print|page setup)\b/i, sees: 'It opens its own Notepad window, and can read, press and type there.', safe: 'It cannot see your other notes or your other apps.', risky: /\b(?:ok|save all|close window|exit|print|delete|sign|account|share|copilot|rewrite|summari[sz]e|write|draft|discard|settings|recent|clear|send|feedback|don['’]?t save)\b/i },
-  calculator: { name: 'Calculator', sees: 'It can see the Calculator window and press its buttons.', safe: 'It cannot see or use your other apps.', risky: /\b(?:clear (?:all )?(?:history|memory)|memory clear|delete|sign|account|send|feedback|privacy)\b/i },
+  // off: it takes the focus of the user at each button, and Windows gives no way to prevent that.
+  calculator: { name: 'Calculator', off: 'Calculator is switched off, because it comes in front of the work of the user at each button. Work the sum out yourself, with a command if it is a long one, and give the answer in the chat.', sees: 'It can see the Calculator window and press its buttons.', safe: 'It cannot see or use your other apps.', risky: /\b(?:clear (?:all )?(?:history|memory)|memory clear|delete|sign|account|send|feedback|privacy)\b/i },
 };
-const ONLY = 'Lufas can use only Notepad and Calculator for now.';
+const ONLY = 'Lufas can use only Notepad for now.';
 const WAIT = 5 * 60000; // ms for an answer of the user
 const MOST_TEXT = 200000; // characters in one text field
 const SLOW = 25000; // ms for one step of the app
@@ -101,7 +104,8 @@ let asks = 0;
 function show(where) { // to the Lufas window, which draws the border
   if (!process.send || !process.connected) return;
   if (!now?.window || !where || where.away) shown = false;
-  process.send({ apps: !now?.window || !where || where.away ? null : { window: now.window, front: where.front, over: where.over, spot: now.spot || null, name: APPS[now.app].name, state: now.ask ? 'waiting' : now.paused ? 'paused' : 'working', why: now.paused, x: where.x, y: where.y, width: where.width, height: where.height } });
+  process.send({ apps: !now?.window || !where || where.away ? null : { window: now.window, front: where.front, top: where.top, over: where.over, spot: now.spot || null, name: APPS[now.app].name, state: now.ask ? 'waiting' : now.paused ? 'paused' : 'working', why: now.paused, x: where.x, y: where.y, width: where.width, height: where.height } });
+  if (where) where.top = false; // only true at the moment it was read. Later the user may have put another window there
 }
 let place = null, watching = false, shown = false; // shown: the Lufas window said that the border is on the screen
 // The user always sees which window Lufas uses. Without the border there are no steps. A window that is away (minimized, or
@@ -134,6 +138,39 @@ async function mayComeInFront(use) {
   if (answer === 'yes') { mine.front.add(use.app); return; }
   stop(true);
   fail('STOPPED');
+}
+// In front, so the user can watch. Not when they are already busy in another program: then the app stays behind that.
+const bring = use => tell({ do: 'show', window: use.window, lufas: process.ppid }).catch(() => ({}));
+
+// Writes piece by piece. Gives false when this field cannot do that. Then it gets the text at once.
+const PIECES = 250, PIECE = 24, PAUSE = 35; // at most this many pieces, of at least so many characters, with so many ms between them
+function piecesOf(text) {
+  const size = Math.max(PIECE, Math.ceil(text.length / PIECES)), pieces = [];
+  let piece = '';
+  // Whole words. A word that is longer than a piece is cut, but never in the middle of an emoji.
+  for (const word of text.match(/\s*\S+|\s+$/g) || []) for (const bit of word.length > 2 * size ? [...word] : [word]) {
+    piece += bit;
+    if (piece.length >= size) { pieces.push(piece); piece = ''; }
+  }
+  return piece ? [...pieces, piece] : pieces;
+}
+async function write(use, part, old, text) {
+  const mine = of(use.chat);
+  let there = old;
+  try {
+    for (const [i, piece] of piecesOf(text).entries()) {
+      await going(use);
+      const { other } = await tell({ do: 'write', window: use.window, ref: part.ref, text: piece, was: i || old !== null ? there : String(part.text || ''), replace: !i && old === null });
+      if (other) return false;
+      there = (there || '') + piece;
+      await sleep(PAUSE);
+    }
+  } catch (error) {
+    if (there) mine.wrote.add(plain(there));
+    if (error.message === 'CHANGED') { use.read = false; fail('The user changed the window while you were writing, so Lufas stopped there. Their words are still in it. Call apps_read to see what is there. Then go on below it with add, or ask the user.'); }
+    throw error;
+  }
+  return true;
 }
 async function watch() {
   if (watching) return;
@@ -372,6 +409,7 @@ async function run({ chat, turn, dir, online, model, action, app, refs, ref, tex
   if (!process.send) fail('Using Windows apps only works in the window of Lufas, not with start.cmd. Tell the user.');
   app = String(app || '').toLowerCase().trim();
   if (!Object.hasOwn(APPS, app)) fail(`${ONLY} Do not try to use other apps with commands either. Tell the user.`);
+  if (APPS[app].off) fail(APPS[app].off);
   const mine = of(chat);
   if (mine.stopped && mine.stopped === turn) fail('STOPPED');
   if (now && now.chat !== chat) fail('Lufas is using an app in another chat. Tell the user that this has to wait until that chat is done.');
@@ -398,6 +436,9 @@ async function run({ chat, turn, dir, online, model, action, app, refs, ref, tex
         watch();
       } else note = 'It was already open.';
       if (APPS[app].tabs) await makeTab(use);
+      await marked(use); // the border is there before the app comes in front
+      const { front: up } = await bring(use);
+      if (!up) note = `${note} The user is busy in another window, so ${APPS[app].name} stays behind it.`.trim();
     } else if (!use.window) fail(`Open ${APPS[app].name} with apps_open first.`);
     if (action === 'press') {
       const list = (Array.isArray(refs) ? refs : [refs]).slice(0, 30);
@@ -422,8 +463,12 @@ async function run({ chat, turn, dir, online, model, action, app, refs, ref, tex
       await point(use, part.ref);
       await going(use);
       if (!use.read) fail('CHANGED');
-      const before = plain(part.text), wanted = add && before ? `${before}\n${plain(text)}` : plain(text);
-      const after = await tell({ do: 'type', app, window: use.window, ref: part.ref, text: wanted, was: String(part.text || '') });
+      const before = plain(part.text), there = String(part.text || '').replace(/\r\n?/g, '\n'), gap = there.endsWith('\n') ? '' : '\n';
+      const wanted = add && before ? `${there}${gap}${plain(text)}` : plain(text);
+      // Pieces only in the text of Lufas's own tab. Other fields are short, and get their text at once.
+      const pieces = part.long && plain(text) && await write(use, part, add && before ? there : null, add && before ? gap + plain(text) : plain(text));
+      if (pieces) { await sleep(150); await going(use); }
+      const after = pieces ? (await look(use)).parts.find(p => p.long && p.kind === 'field') || {} : await tell({ do: 'type', app, window: use.window, ref: part.ref, text: wanted, was: String(part.text || '') });
       if (plain(after.text) !== plain(wanted)) note = 'The field does not hold exactly the text you gave. Look at it below.';
       mine.wrote.add(plain(after.text));
     }
@@ -480,6 +525,7 @@ function act(chat, { act: what, id, answer, app }) {
   if (what === 'answer' && now.ask?.id === id && now.ask.question.buttons.some(b => b.key === answer)) now.ask.end(answer);
   if (what === 'pause') pause('button');
   if (what === 'resume') resume();
+  if (what === 'show' && now.window) bring(now);
   if (what === 'stop') stop(true);
 }
 if (process.send) process.on('message', ({ apps } = {}) => {

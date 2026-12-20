@@ -38,6 +38,7 @@ const appsUse = (() => {
       nodes.push(card);
     } else if (using) {
       nodes.push(el('div', { className: `appLine${using.paused ? ' paused' : ' live'}` }, el('span', {}, el('b', { textContent: using.paused ? `Paused in ${using.name}` : `Lufas is using ${using.name}` }), { away: ' (minimized)', behind: ' (behind your other windows)' }[using.where] || ''),
+        ...(using.where ? [button('Show it', { act: 'show' })] : []),
         using.paused ? button('Continue', { act: 'resume' }, true) : button('Pause', { act: 'pause' }), button('Stop', { act: 'stop' })));
     }
     if (!ask && !using) for (const { app, name } of allowed) {

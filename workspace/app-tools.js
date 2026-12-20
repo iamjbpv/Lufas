@@ -5,15 +5,15 @@
 const readline = require('readline');
 
 const PAGE = process.env.TINKERDECK_PAGE || 'http://127.0.0.1:5161';
-const app = { type: 'string', enum: ['notepad', 'calculator'], description: 'Which app' };
+const app = { type: 'string', enum: ['notepad'], description: 'Which app' };
 const TOOLS = [
-  { name: 'open', action: 'open', description: 'Open a Windows app of the user and read its window. Only Notepad and Calculator. Use it only when the user asks for something in that app, not for work that you can do yourself with files. '
+  { name: 'open', action: 'open', description: 'Open a Windows app of the user and read its window. Only Notepad. Use it when the user asks for something in Notepad, or wants to see you write there. It comes in front, so the user can watch. For other work with files, use your file tools. '
     + 'The answer lists each button, menu and text field with a number. The user is asked first. Never use a command instead.',
     inputSchema: { type: 'object', properties: { app }, required: ['app'] } },
   { name: 'read', action: 'read', description: 'Read the window of an app again, with new numbers.', inputSchema: { type: 'object', properties: { app }, required: ['app'] } },
-  { name: 'click', action: 'press', description: 'Press buttons, menus or tabs in the window by their number. Several only when they stay in sight, such as the keys of Calculator: [12, 5, 9]. After a menu, read its answer first. The answer is the window after it.',
+  { name: 'click', action: 'press', description: 'Press buttons, menus or tabs in the window by their number. Several only when they stay in sight. After a menu, read its answer first. The answer is the window after it.',
     inputSchema: { type: 'object', properties: { app, parts: { type: 'array', items: { type: 'number' }, description: 'The numbers, in order' } }, required: ['app', 'parts'] } },
-  { name: 'type', action: 'type', description: 'Write text in a text field of the window. The text replaces what is in the field, or comes below it with add. Never passwords, card numbers or other private data.',
+  { name: 'type', action: 'type', description: 'Write text in a text field of the window. The user sees it being written. The text replaces what is in the field, or comes below it with add. Write a long text in parts, one chapter in each call, with add from the second one on. Never passwords, card numbers or other private data.',
     inputSchema: { type: 'object', properties: { app, part: { type: 'number', description: 'The number of the text field' }, text: { type: 'string' }, add: { type: 'boolean', description: 'Keep the text that is there and write below it' } }, required: ['app', 'part', 'text'] } },
   { name: 'save', action: 'save', description: 'Save the text of your Notepad tab as a file. Lufas writes the file, so do not use the menus of Notepad for it. The user is asked before an old file is replaced.',
     inputSchema: { type: 'object', properties: { app, file: { type: 'string', description: 'Full path, such as C:/Users/Name/Documents/list.txt' } }, required: ['app', 'file'] } },

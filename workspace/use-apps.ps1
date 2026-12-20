@@ -45,6 +45,17 @@ public static class Win {
   public static string GetText(IntPtr window) { var text = new StringBuilder(4096); IntPtr result; SendMessageTimeout(window, 0x000D, new IntPtr(4096), text, 2, 5000, out result); return text.ToString(); }
   public static void Click(IntPtr window) { PostMessage(window, 0x00F5, IntPtr.Zero, IntPtr.Zero); } // does not wait, because a question may come up
   public static bool SetText(IntPtr window, string text) { IntPtr result; return SendMessageTimeout(window, 0x000C, IntPtr.Zero, text, 2, 5000, out result) != IntPtr.Zero; }
+  // Adds text at the end of a text field, or puts it in the place of everything. These are messages to the field itself, so
+  // its window does not come in front, as it does when UI Automation fills a field.
+  public static bool Write(IntPtr field, string text, bool replace) {
+    IntPtr result;
+    var end = new IntPtr(int.MaxValue);
+    if (SendMessageTimeout(field, 0x00B1, replace ? IntPtr.Zero : end, replace ? new IntPtr(-1) : end, 2, 5000, out result) == IntPtr.Zero) return false; // select
+    if (SendMessageTimeout(field, 0x00C2, new IntPtr(1), text, 2, 5000, out result) == IntPtr.Zero) return false; // put it there, with undo
+    SendMessageTimeout(field, 0x0115, new IntPtr(7), IntPtr.Zero, 2, 1000, out result); // keep the end in sight
+    return true;
+  }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint wait, out IntPtr result);
   // Is most of the window in sight? Five points of it are looked at.
   public static bool InSight(IntPtr window) {
     var b = Box(window); int seen = 0, w = b.Right - b.Left, h = b.Bottom - b.Top;
@@ -62,6 +73,21 @@ public static class Win {
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   public static bool InFront(IntPtr window) { var front = GetForegroundWindow(); return front != IntPtr.Zero && GetAncestor(front, 3) == window; }
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int what);
+  // Nothing covers a part of it, except windows that are always on top, such as the taskbar.
+  public static bool OnTop(IntPtr window) {
+    var over = window;
+    var a = Box(window);
+    for (int i = 0; i < 1000; i++) {
+      over = GetWindow(over, 3);
+      if (over == IntPtr.Zero || (GetWindowLong(over, -20) & 8) != 0) return true;
+      if (!IsWindowVisible(over) || IsIconic(over) || Cloaked(over)) continue;
+      var b = Box(over);
+      if (b.Left < a.Right && b.Right > a.Left && b.Top < a.Bottom && b.Bottom > a.Top) return false;
+    }
+    return false;
+  }
   public static bool UnderMouse(IntPtr window) { Point at; if (!GetCursorPos(out at)) return false; var hit = WindowFromPoint(at); return hit != IntPtr.Zero && GetAncestor(hit, 3) == window; }
 
   // Keeps the app behind the work of the user. Windows brings an app in front when it opens, or when it opens a window of
@@ -103,6 +129,21 @@ public static class Win {
     // Windows still refuses. An app that goes down for a moment always lets go of the focus. It comes back without it.
     if (harder && GetForegroundWindow() != home) { ShowWindowAsync(app, 7); Thread.Sleep(40); SetForegroundWindow(home); ShowWindowAsync(app, 4); }
     SetWindowPos(app, home, 0, 0, 0, 0, 0x4013); // behind it, with the same size and place, without making it active
+  }
+  // The user asked for this app in Lufas and is still looking at Lufas: then the app may come in front, once.
+  public static bool BringUp(IntPtr window, uint lufas) {
+    lock (door) until = 0;
+    for (int i = 0; i < 50; i++) { lock (door) if (!running) break; Thread.Sleep(10); }
+    uint id, mine = GetCurrentThreadId();
+    var front = GetForegroundWindow();
+    if (GetAncestor(front, 3) == window) return true;
+    uint one = GetWindowThreadProcessId(front, out id);
+    if (front == IntPtr.Zero || id != lufas) return false;
+    if (IsIconic(window)) ShowWindowAsync(window, 9);
+    SendInput(1, new byte[40], IntPtr.Size == 8 ? 40 : 28); // see GiveBack
+    bool joined = one != mine && AttachThreadInput(mine, one, true);
+    try { SetForegroundWindow(window); } finally { if (joined) AttachThreadInput(mine, one, false); }
+    return GetAncestor(GetForegroundWindow(), 3) == window;
   }
   public static void StayBehind(string process, int ms, bool opens = false) {
     opening = opens;
@@ -297,6 +338,20 @@ function Set-PartText([int]$ref, [string]$text, [string]$was) {
   return @{ text = Get-Text $element }
 }
 
+function Get-Same([string]$text) { return $text -replace "`r`n|`r", "`n" }
+
+# One piece of a longer text, so the user can see it being written. was: all that must be in the field now. When the user
+# changed it, or has another tab in front, nothing is written.
+function Add-PartText([int]$ref, [string]$text, [string]$was, [bool]$replace) {
+  $element = Get-Part $ref
+  if ($element.Current.IsPassword) { throw 'PASSWORD' }
+  $field = [IntPtr]$element.Current.NativeWindowHandle
+  if ($field -eq [IntPtr]::Zero -or [Win]::Class($field) -notmatch 'RichEdit') { return @{ other = $true } }
+  if ((Get-Same (Get-Text $element)).TrimEnd("`n") -cne (Get-Same $was).TrimEnd("`n")) { throw 'CHANGED' }
+  if (-not [Win]::Write($field, ((Get-Same $text) -replace "`n", "`r`n"), $replace)) { throw 'NOTYPE' }
+  return @{ other = $false }
+}
+
 # Where a part is on the screen, so the user sees what is being used.
 function Get-Spot([int]$ref) {
   try { $r = $script:seen[$ref - 1].Current.BoundingRectangle; if ($r.IsEmpty -or $r.Width -le 0) { return $null }; return @{ x = [int]$r.X; y = [int]$r.Y; width = [int]$r.Width; height = [int]$r.Height } } catch { return $null }
@@ -311,10 +366,12 @@ function Answer($ask) {
     'read' { return Read-Window $window }
     'press' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; [Win]::StayBehind($apps[$ask.app].process, 1500); $opens = [string](Use-Part $ask.ref); return @{ opens = $opens } }
     'type' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; [Win]::StayBehind($apps[$ask.app].process, 1500); return Set-PartText $ask.ref $ask.text $ask.was }
+    'write' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; return Add-PartText $ask.ref $ask.text $ask.was ([bool]$ask.replace) }
+    'show' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; return @{ front = [Win]::BringUp($window, [uint32]$ask.lufas) } }
     'where' {
       if (-not [Win]::IsWindow($window)) { return @{ gone = $true } }
       $b = [Win]::Box($window)
-      return @{ x = $b.Left; y = $b.Top; width = $b.Right - $b.Left; height = $b.Bottom - $b.Top; seen = -not [Win]::IsIconic($window) -and [Win]::InSight($window); away = [Win]::IsIconic($window) -or [Win]::Cloaked($window); front = [Win]::InFront($window); over = [Win]::UnderMouse($window); stuck = [Win]::Stuck }
+      return @{ x = $b.Left; y = $b.Top; width = $b.Right - $b.Left; height = $b.Bottom - $b.Top; seen = -not [Win]::IsIconic($window) -and [Win]::InSight($window); away = [Win]::IsIconic($window) -or [Win]::Cloaked($window); front = [Win]::InFront($window); top = [Win]::OnTop($window); over = [Win]::UnderMouse($window); stuck = [Win]::Stuck }
     }
   }
   throw 'Unknown question'

@@ -9,7 +9,7 @@
 html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
 body { --line: #a99bff; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; color: #f1f1f7; user-select: none; }
 body.waiting, body.paused { --line: #ff9d3c; }
-#border { position: fixed; inset: 8px; border: 4px solid var(--line); border-radius: 12px; box-shadow: 0 0 8px 1px var(--line); }
+#border { position: fixed; inset: 8px; border: 6px solid var(--line); border-radius: 12px; box-shadow: 0 0 8px 2px var(--line); }
 #spot { position: fixed; border: 3px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--line) 18%, transparent); }
 #bar { display: flex; align-items: center; gap: 12px; height: 100%; padding: 0 8px 0 18px; background: #161621; border: 1px solid var(--line); border-radius: 14px; }
 #dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
@@ -39,6 +39,7 @@ $(location.hash === '#bar' ? 'bar' : 'border').hidden = false;
 for (const what of ['resume', 'pause', 'stop']) $(what).onclick = () => window.lufasApps.answer(what);
 let last = '';
 window.lufasApps.onState(({ name, state, why, front, spot }) => {
+  requestAnimationFrame(() => requestAnimationFrame(() => window.lufasApps.answer('painted')));
   $('spot').hidden = !spot || location.hash === '#bar';
   if (spot) for (const side of ['width', 'height']) $('spot').style[side] = `${spot[side]}px`;
   if (spot) Object.assign($('spot').style, { left: `${spot.x}px`, top: `${spot.y}px` });

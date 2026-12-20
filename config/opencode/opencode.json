@@ -277,7 +277,7 @@
         "node",
         "{env:TINKERDECK_HOME}/workspace/app-tools.js"
       ],
-      "enabled": false,
+      "enabled": true,
       "timeout": 1200000
     },
     "artifact": {
