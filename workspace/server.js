@@ -657,6 +657,9 @@ async function undoRequest(req, res, url, kind) {
   } catch (error) { if (!res.headersSent) sendJson(res, 500, { error: error.message }); }
 }
 
+// Full Dive Mode (chat.js) ends when Lufas closes. The page knows by this number that it is still the same run.
+const RUN = require('crypto').randomUUID();
+
 // Windows apps (use-apps.js). The page reads what is going on and sends the user's answers.
 async function useAppsRequest(req, res, url) {
   if (req.method === 'GET') return sendJson(res, 200, useApps.state(url.searchParams.get('chat') || ''));
@@ -921,6 +924,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && route === '/api/video/look') return await lookAtVideo(req, res);
     if (req.method === 'POST' && route === '/api/video/hearing') return await changeHearing(req, res);
     if (req.method === 'POST' && route === '/api/helper') return await startHelper(req, res);
+    if (req.method === 'GET' && route === '/api/run') return sendJson(res, 200, { run: RUN });
     if (route === '/api/use-apps' && ['GET', 'POST'].includes(req.method)) return await useAppsRequest(req, res, url);
     if (req.method === 'POST' && route === '/api/use-apps/step') return await useAppsStep(req, res);
     if (route === '/api/changes' && ['GET', 'POST'].includes(req.method)) return await changesRequest(req, res, url);

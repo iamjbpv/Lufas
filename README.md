@@ -174,6 +174,7 @@ Bigger models usually give better results. Small ones struggle with long tasks a
 - **In the Lufas window, pages in the Browser tab cannot control Lufas**, or use your camera, microphone or location.
 - **The AI can edit files in the folder you open without asking.** Use Git or keep a backup.
 - **It asks before running commands**, unless you turn on Auto. Auto still asks about risky ones, such as deleting or installing, and says why. When the AI wants to run a PowerShell script from your project folder, Auto reads the script first and uses the same rules on what is inside. It lets the AI tidy up temporary files and screenshots it made itself.
+- **Full Dive Mode almost never asks.** Choose it under the message box, where you also find Ask and Auto. The AI can then delete, install, stop programs, send data and use files outside your folder without asking, in all your chats. Use it only with a backup. Lufas still asks before a command that names passwords, keys or its own private folder, before emptying a whole drive, and when the AI keeps repeating a step. It cannot see what a program does after it starts. Full Dive turns off when you close Lufas.
 - **It is meant for one person on one PC.** Its local connections have no password, so don't open them to your network or the internet.
 
 AI makes mistakes. Check its work before you rely on it.

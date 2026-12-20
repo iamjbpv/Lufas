@@ -640,11 +640,17 @@ async function whereOf(request, dir) {
   return { dir, appDir, online: !['ollama', 'strata'].includes(info.providerID), step: step && { tool: step.tool, input: step.state?.input } };
 }
 
-// True when Auto answered it.
+// True when Auto or Full Dive answered it.
 async function autoAnswer(request, dir) {
-  if (!$('auto').checked) return false;
+  if (asking === 'ask') return false;
   try {
-    if (!isSafe(request, await whereOf(request, dir))) return false;
+    const where = await whereOf(request, dir), dive = await diving();
+    if (asking === 'ask') return false;
+    if (!isSafe(request, where)) {
+      if (!dive) return false;
+      const stop = diveStop(request, where);
+      if (stop) { request.why = stop; return false; }
+    }
     const res = await fetch(`/oc/permission/${request.id}/reply?directory=${encodeURIComponent(dir)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reply: 'once' }),
     });
@@ -655,9 +661,10 @@ async function autoAnswer(request, dir) {
   } catch { return false; }
 }
 
-// Chats in the other folders also keep going while Auto is on.
+// Chats in the other folders also keep going while Auto or Full Dive is on.
 async function autoElsewhere(folders) {
-  if (!$('auto').checked) return;
+  if (asking === 'ask') return;
+  if (await diving()) for (const { sessions } of folders) for (const { id, waiting } of sessions) if (waiting && id !== chat.id) await diveElsewhere(id);
   for (const { dir, sessions } of folders) {
     if (dir === chat.dir || !sessions.some(s => s.waiting)) continue;
     try {
@@ -672,14 +679,58 @@ async function ask(request) {
   if (!await autoAnswer(request, chat.dir)) addRequest('permission', request);
 }
 
-$('auto').checked = localStorage.auto === 'on';
-$('auto').onchange = () => {
-  localStorage.auto = $('auto').checked ? 'on' : 'off';
-  if (!$('auto').checked) return;
+// When Lufas asks: "ask" for every command, "auto" for risky ones, "dive" (Full Dive Mode) for almost nothing.
+// Full Dive ends when Lufas closes: it belongs to one run of the server. Then the choice before it counts again.
+const MODES = [
+  { key: 'ask', name: 'Ask', about: 'Asks before every command' },
+  { key: 'auto', name: 'Auto', about: 'Asks only about risky commands' },
+  { key: 'dive', name: 'Full Dive', about: 'Almost never asks, even before deleting' },
+];
+const usual = () => localStorage.auto === 'on' ? 'auto' : 'ask';
+let asking = sessionStorage.dive ? 'dive' : usual();
+const readRun = async () => { const res = await fetch('/api/run'); if (!res.ok) throw new Error('Lufas does not answer. Try again.'); return (await res.json()).run; };
+
+// Is Full Dive on, in this same run of Lufas?
+async function diving() {
+  if (asking !== 'dive') return false;
+  try {
+    if (await readRun() === sessionStorage.dive) return asking === 'dive';
+    setAsking(usual());
+  } catch {}
+  return false;
+}
+
+function drawAsking() {
+  const now = MODES.find(m => m.key === asking), dive = asking === 'dive';
+  $('modeName').textContent = dive ? 'Full Dive is on' : now.name;
+  $('modeButton').classList.toggle('dive', dive);
+  $('modeButton').title = `When Lufas asks you: ${now.name}. ${now.about}.`;
+  $('modeMenu').replaceChildren(el('p', { className: 'menuTitle', textContent: 'When should Lufas ask you?' }), ...MODES.map(({ key, name, about }) => {
+    const choice = el('button', { type: 'button', className: 'choice', onclick: () => { closeMenus(); if (key === 'dive' && asking !== 'dive') $('dive').showModal(); else setAsking(key); } },
+      el('span', { textContent: name }), el('small', { textContent: about }));
+    if (key === asking) choice.setAttribute('aria-current', 'true');
+    return choice;
+  }));
+}
+
+// Also answers what is already waiting.
+function setAsking(key) {
+  asking = key;
+  if (key !== 'dive') { delete sessionStorage.dive; localStorage.auto = key === 'auto' ? 'on' : 'off'; }
+  drawAsking();
+  if (key === 'ask') return;
   for (const { kind, request } of [...chat.requests.values()]) {
     if (kind === 'permission') { removeRequest(request.id); ask(request); }
   }
+  if (key === 'dive') appsUse.load();
+}
+$('diveNo').onclick = () => $('dive').close();
+$('diveYes').onclick = async () => {
+  $('dive').close();
+  try { sessionStorage.dive = await readRun(); setAsking('dive'); showError(''); } catch (error) { showError(error.message); }
 };
+drawAsking();
+diving(); // after a restart of Lufas, the page may still remember an old one
 
 /* Permissions and questions */
 
@@ -737,9 +788,9 @@ function permissionNode(p) {
     buttons.append(always);
   }
   buttons.append(answerButton('Allow once', node, reply('once'), true));
-  const why = $('auto').checked && (p.why || whyAsked(p));
+  const why = asking !== 'ask' && (p.why || whyAsked(p));
   node.append(el('h3', { textContent: titles[p.permission] || `The AI wants to use: ${p.permission}` }),
-    why ? el('p', { className: 'note', textContent: `Auto is asking because ${why}.` }) : '', el('pre', { textContent: detail }), buttons);
+    why ? el('p', { className: 'note', textContent: `${asking === 'dive' ? 'Full Dive' : 'Auto'} is asking because ${why}.` }) : '', el('pre', { textContent: detail }), buttons);
   return node;
 }
 

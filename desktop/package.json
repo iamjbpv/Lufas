@@ -1,7 +1,7 @@
 {
   "name": "lufas-desktop",
   "productName": "Lufas",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "description": "Lufas in its own window",
   "main": "main.js",

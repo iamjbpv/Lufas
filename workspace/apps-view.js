@@ -2,6 +2,16 @@
 // the line that says what is allowed. use-apps.js on the server decides and does the work.
 'use strict';
 
+// In Full Dive Mode, Lufas says yes to itself. True when it did.
+async function diveYes(id, ask) {
+  if (!diveApp(ask) || !await diving()) return false;
+  try { await postJson('/api/use-apps', { chat: id, act: 'answer', id: ask.id, answer: 'yes' }); return true; } catch { return false; }
+}
+// The same for a chat that is not open.
+async function diveElsewhere(id) {
+  try { const res = await fetch(`/api/use-apps?chat=${encodeURIComponent(id)}`), { ask } = await res.json(); if (ask) await diveYes(id, ask); } catch {}
+}
+
 const appsUse = (() => {
   const row = $('useApps');
   let now = null, drawn = '', timer = null, turn = 0;
@@ -13,6 +23,8 @@ const appsUse = (() => {
     if (id && !chat.helper) {
       try { const res = await fetch(`/api/use-apps?chat=${encodeURIComponent(id)}`); if (res.ok) next = await res.json(); } catch {}
     }
+    if (mine !== turn) return;
+    if (next?.ask && await diveYes(id, next.ask)) return load();
     if (mine !== turn) return;
     if (id === chat.id) { now = next; draw(); }
     timer = setTimeout(load, chat.busy || now?.using || now?.ask ? 1000 : 4000);

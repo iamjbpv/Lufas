@@ -309,4 +309,41 @@ function whyAsked({ permission, patterns = [], metadata }) {
   return REASONS.find(([pattern]) => pattern.test(command))?.[1] || 'it could not tell if this is safe';
 }
 
-if (typeof module !== 'undefined') module.exports = { isSafe, onlyLooks, whyAsked, scriptOf, whyScript };
+/* 5. Full Dive: the user said yes to nearly everything, also to deleting and installing. These few things still ask. */
+
+const SECRET_FILE = /(?:credential|password|passwd|api[_-]?key|secret)s?[\w -]*\.(?:txt|json|csv|xlsx?|docx?|md|ya?ml|ini)\b|[\w-]\.env(?=[\s'"|;,)]|$)/i;
+const KEY_FIELD = /(?:\$\w+|\be|\bevent|\bev|\bentry|\bitem|\bpair|\))\.key\b/gi; // $_.Key in code is not a file with a key
+const WIPES = /\b(?:format-volume|clear-disk|initialize-disk|diskpart)\b|(?:^|[;|&({\s])format(?:\.com)?\s+[a-z]:|\b(?:remove-item|rm|ri|del|erase|rd|rmdir)\b[^;|\n]*\s['"]?(?:[a-z]:|~|\$home|\$env:(?:userprofile|systemdrive)|%userprofile%|[a-z]:[\\/]+(?:users(?:[\\/]+[^\\/'"\s]+)?|windows))[\\/]*\*?['"]?(?=[\s;})]|$)/i;
+const LUFAS_ITSELF = /(?:127\.0\.0\.1|localhost|\[::1\]):(?:516[0-3]|5290)\b/i;
+const namesSecret = text => {
+  text = text.replace(/\b(process|import\.meta)\\*\.env\b/gi, 'settings').replace(KEY_FIELD, ' ');
+  return SECRET.test(text) || SECRET_FILE.test(text);
+};
+
+// Why Full Dive still asks. '' when it does not. It knows only what can be read in the request and in a .ps1 script.
+function diveStop({ permission, patterns = [], metadata }, where = {}) {
+  if (permission === 'edit') return '';
+  if (permission === 'bash') {
+    const text = `${metadata?.command || patterns.join('\n')}\n${where.script || ''}`;
+    if (!text.trim()) return 'it could not see the command';
+    if (usesPrivate(text)) return 'it uses the private folder of Lufas, which holds your chats and keys';
+    if (namesSecret(text)) return 'it may touch passwords or keys';
+    if (WIPES.test(text)) return 'it may empty a whole drive, Windows or your user folder';
+    if (changesApp(text, where) && !onlyLooks(text)) return 'it may change Lufas itself';
+    return SENDS.test(text) && LUFAS_ITSELF.test(text) ? 'it gives orders to Lufas itself' : '';
+  }
+  if (permission === 'external_directory') {
+    const { tool, input = {} } = where.step || {};
+    if (!tool) return 'it could not see which file this is';
+    const text = [...patterns, metadata?.filepath, input.filePath, input.path, input.pattern, input.command].filter(Boolean).join('\n');
+    if (usesPrivate(text)) return 'it uses the private folder of Lufas, which holds your chats and keys';
+    if (namesSecret(text)) return 'it may touch passwords or keys';
+    const looks = ['read', 'glob', 'grep', 'list'].includes(tool) || tool === 'bash' && onlyLooks(input.command || '');
+    return !looks && changesApp(text, where) ? 'it may change Lufas itself' : '';
+  }
+  return whyAsked({ permission, patterns, metadata }) || 'it may touch passwords or keys'; // "read" only asks for files such as .env
+}
+// A question about a Windows app (use-apps.js). Replacing a file and buttons that can lose a text still ask.
+const diveApp = ({ kind, text = '' }) => ['allow', 'open', 'place'].includes(kind) && !usesPrivate(text) && !namesSecret(text);
+
+if (typeof module !== 'undefined') module.exports = { isSafe, onlyLooks, whyAsked, scriptOf, whyScript, diveStop, diveApp };

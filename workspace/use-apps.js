@@ -241,9 +241,9 @@ function pressQuestion(use, part, view) {
     // "No" is only safe after Save as. When an app closes, the same button means: lose the text.
     if ((use.saving && NO.test(part.id)) || /^(?:cancel|save)$/i.test(part.name) && part.id !== '1' || /^(?:CommandButton_)?2$/.test(part.id)) return null;
     if (file && part.id === '1') {
-      if (/open/i.test(`${view.dialog} ${part.name}`) || !/save/i.test(`${view.dialog} ${part.name}`)) return { opens: true, title: `Let Lufas open ${quote(name)}?`, text: `Lufas can then read what is in it. ${file.text}`, buttons: [no, { key: 'yes', text: 'Open it', main: true }] };
+      if (/open/i.test(`${view.dialog} ${part.name}`) || !/save/i.test(`${view.dialog} ${part.name}`)) return { kind: 'open', opens: true, title: `Let Lufas open ${quote(name)}?`, text: `Lufas can then read what is in it. ${file.text}`, buttons: [no, { key: 'yes', text: 'Open it', main: true }] };
       const problem = savingProblem(file.text.trim().replace(/^"|"$/g, ''), use.dir);
-      return problem ? { title: `Let Lufas save ${quote(name)}?`, text: `${problem} ${file.text}`, buttons: [no, { key: 'yes', text: 'Save it there', main: true }] } : null;
+      return problem ? { kind: 'place', title: `Let Lufas save ${quote(name)}?`, text: `${problem} ${file.text}`, buttons: [no, { key: 'yes', text: 'Save it there', main: true }] } : null;
     }
     if (part.kind !== 'button') return null;
   } else if (part.kind !== 'link' && !risky.test(part.name)) return null;
@@ -384,7 +384,7 @@ async function save(use, wanted) {
   const answered = answer => { if (answer === 'stop' || now !== use) fail('STOPPED'); if (answer !== 'yes' && answer !== 'other') fail(ANSWERED[answer]); return answer; };
   if (!fs.existsSync(path.win32.dirname(file))) fail('This folder does not exist. Choose another one, or make it with your file tools.');
   const problem = savingProblem(file, use.dir);
-  if (problem) answered(await ask(use, { title: `Let Lufas save ${quote(name)}?`, text: `${problem} ${file}`, buttons: [{ key: 'no', text: 'No' }, { key: 'yes', text: 'Save it there', main: true }] }));
+  if (problem) answered(await ask(use, { kind: 'place', title: `Let Lufas save ${quote(name)}?`, text: `${problem} ${file}`, buttons: [{ key: 'no', text: 'No' }, { key: 'yes', text: 'Save it there', main: true }] }));
   await going(use);
   await marked(use);
   const other = 'The user wants to keep the old file. Nothing was saved yet. Save it under another name that does not exist, such as the same name with a 2 behind it.';
