@@ -7,6 +7,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const browser = require('./browser.js');
 const update = require('./update.js');
 const { print } = require('./print.js');
+const watching = require('./watch.js');
 const useApps = require('./use-apps.js');
 const { HOME, USER, NODE, prepare } = require('./folders.js');
 
@@ -95,6 +96,11 @@ async function startAll() {
     // The page asks for a PDF: see workspace/pdf.js.
     own.on('message', async ask => {
       if (ask && 'apps' in ask) { if (page === own && !closing) using.show(ask.apps); return; }
+      if (ask?.watch) { // a video for the AI: see workspace/video.js
+        const error = await watching.watch(ask).then(() => '', problem => problem.message);
+        if (error && own.connected) own.send({ watch: ask.watch, error });
+        return;
+      }
       if (!ask?.pdf) return;
       const error = await print(ask).then(() => '', problem => problem.message);
       if (own.connected) own.send({ pdf: ask.pdf, error });
@@ -107,6 +113,7 @@ const ended = async (child, ms) => { for (let t = 0; child && !child.ended && t 
 
 async function stopAll() {
   using.close();
+  watching.closeAll();
   // The page stops its own programs first: the AI's browser, and Qwen 4 if it is loaded.
   if (page && !page.ended) { try { page.disconnect(); } catch {} }
   if (engine && !engine.ended) spawn('taskkill', ['/PID', String(engine.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => engine.kill());

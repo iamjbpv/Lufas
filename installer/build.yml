@@ -9,6 +9,7 @@ files:
   - browser.js
   - print.js
   - use-apps.js
+  - watch.js
   - use-apps-preload.js
   - use-apps.html
   - preload.js

@@ -20,6 +20,8 @@ const undoStore = require('./undo-store.js');
 const notesStore = require('./notes-store.js');
 const changes = require('./changes.js');
 const useApps = require('./use-apps.js');
+const hearing = require('./hearing.js');
+const video = require('./video.js');
 
 const PORT = Number(process.env.PORT) || 5161;
 const ARTIFACT_PORT = Number(process.env.ARTIFACT_PORT) || 5162; // a separate address, so artifacts stay apart from this page
@@ -47,6 +49,7 @@ const FILES = {
   '/attach.js': ['attach.js', 'text/javascript; charset=utf-8'],
   '/helpers-view.js': ['helpers-view.js', 'text/javascript; charset=utf-8'],
   '/undo-view.js': ['undo-view.js', 'text/javascript; charset=utf-8'],
+  '/video-view.js': ['video-view.js', 'text/javascript; charset=utf-8'],
   '/apps-view.js': ['apps-view.js', 'text/javascript; charset=utf-8'],
   '/changes-view.js': ['changes-view.js', 'text/javascript; charset=utf-8'],
   '/notes-view.js': ['notes-view.js', 'text/javascript; charset=utf-8'],
@@ -55,7 +58,7 @@ const FILES = {
   '/add-model.js': ['add-model.js', 'text/javascript; charset=utf-8'],
   '/browser-view.js': ['browser-view.js', 'text/javascript; charset=utf-8'],
 };
-const CSP = "default-src 'self'; img-src 'self' data: blob:; frame-src http: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
+const CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src http: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
 
 // The only opencode actions the page may use, under /oc/.
 const ID = '[A-Za-z0-9_]+';
@@ -822,6 +825,24 @@ async function appRequest(req, res, url) {
   sendJson(res, 200, { ...state, helper: state.running && (await lookAtApp(port)).helper, error });
 }
 
+// The AI's video_look tool. When its step is stopped, the watching stops too.
+async function lookAtVideo(req, res) {
+  if (req.headers.origin || !/^application\/json/.test(req.headers['content-type'] || '')) return sendJson(res, 403, { error: 'Not allowed' });
+  const gone = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) gone.abort(); });
+  try {
+    const found = await video.look(JSON.parse(await readBody(req)), { folders: readFolders(), signal: gone.signal });
+    if (!res.destroyed) sendJson(res, 200, found);
+  } catch (error) { if (!res.headersSent && !res.destroyed) sendJson(res, 400, { error: error.message }); }
+}
+// The user starts or pauses the download with which Lufas can hear. Only this page may send it.
+async function changeHearing(req, res) {
+  if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  const { action } = JSON.parse(await readBody(req));
+  if (action === 'download') hearing.download(); else if (action === 'pause') hearing.pause();
+  sendJson(res, 200, hearing.state());
+}
+
 const server = http.createServer(async (req, res) => {
   // Refuse other sites that try to reach this page through the browser.
   const origin = req.headers.origin;
@@ -896,6 +917,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && route === '/api/3d/dismiss') return await dismiss3d(req, res);
     const action = /^\/api\/3d\/(key|forget-key|confirm)$/.exec(route);
     if (req.method === 'POST' && action) return await tripo3d(req, res, action[1]);
+    if (req.method === 'GET' && route === '/api/video') return sendJson(res, 200, { hearing: hearing.state(), now: video.now() });
+    if (req.method === 'POST' && route === '/api/video/look') return await lookAtVideo(req, res);
+    if (req.method === 'POST' && route === '/api/video/hearing') return await changeHearing(req, res);
     if (req.method === 'POST' && route === '/api/helper') return await startHelper(req, res);
     if (route === '/api/use-apps' && ['GET', 'POST'].includes(req.method)) return await useAppsRequest(req, res, url);
     if (req.method === 'POST' && route === '/api/use-apps/step') return await useAppsStep(req, res);

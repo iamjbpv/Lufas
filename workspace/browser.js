@@ -35,7 +35,7 @@ let userActed = 0;
 const using = new Map(); // chat -> { running, url, until }: the AI of this chat works in the browser
 const checks = new Map(); // target id -> a "prove you're human" check that waits for the user
 const skipped = new Map(); // "chat site" -> 'skipped' by the user, or 'blocked' by the website, until the AI ends its turn
-const prints = new Set(); // separate stores for pages that become a PDF
+const prints = new Set(); // separate stores for pages that nobody sees: those that become a PDF or watch a video
 let aiMoves = 0; // rises when the AI opens a page the user asked for
 
 /* Starting Chrome and staying connected */
@@ -387,6 +387,19 @@ async function printPage(url, { width, ready, options }) {
   }
 }
 
+// A page that works by itself, such as the one that watches a video. Gives a function that closes it.
+async function hiddenPage(url) {
+  if (!socket) throw new Error(problem || 'The browser is not ready yet. Try again in a moment.');
+  const { browserContextId } = await send('Target.createBrowserContext', { disposeOnDetach: true });
+  prints.add(browserContextId);
+  const close = () => {
+    send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+    setTimeout(() => prints.delete(browserContextId), 5000);
+  };
+  try { await send('Target.createTarget', { url, browserContextId }); } catch (error) { close(); throw error; }
+  return close;
+}
+
 /* What the user does in the tab */
 
 async function newTab(url = 'about:blank', owner = '') {
@@ -503,4 +516,4 @@ const asksToSee = text => ASKS.some(pattern => pattern.test(text));
 
 process.on('exit', () => chrome?.kill());
 
-module.exports = { IN_WINDOW, aiStep, aiEnded, mayOpen, findCheck, waitCheck, answerCheck, printPage, asksToSee, start: connect, state, watch, input, useChats: find => { findChat = find; } };
+module.exports = { IN_WINDOW, aiStep, aiEnded, mayOpen, findCheck, waitCheck, answerCheck, printPage, hiddenPage, asksToSee, start: connect, state, watch, input, useChats: find => { findChat = find; } };

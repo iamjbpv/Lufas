@@ -432,10 +432,20 @@ function newMeta(title) {
 const create = (title, html) => save(newMeta(title), html);
 const next = meta => ({ ...meta, version: meta.version + 1, updated: Date.now() });
 
+// A video with its scenes: the page video-scenes.html with the facts filled in. id: to make a new version of one.
+function video({ id, title, file, ...facts }) {
+  const meta = id ? readMeta(id) : null;
+  if (id && meta?.kind !== 'video') throw new Error(`There is no video artifact with id "${id}". Leave out the id to make a new one.`);
+  const fill = { FILE: file.replace(/\\/g, '/').replace(/&/g, '&amp;').replace(/"/g, '&quot;'), DATA: JSON.stringify(facts).replace(/</g, '\\u003c') };
+  const html = fs.readFileSync(path.join(__dirname, 'video-scenes.html'), 'utf8').replace(/\{\{(FILE|DATA)\}\}/g, (all, name) => fill[name]);
+  return save(meta ? { ...next(meta), title: title?.trim().slice(0, 100) || meta.title } : { ...newMeta(title), kind: 'video' }, html);
+}
+
 // Applies every edit or none, and saves them together as one version.
 function update(id, edits, frame) {
   const meta = readMeta(id);
   if (!meta) throw new Error(`There is no artifact with id "${id}". Existing ids: ${list().slice(0, 10).map(a => a.id).join(', ') || 'none'}.`);
+  if (meta.kind === 'video') throw new Error('This page is made by Lufas. Change it with artifact_video: give this id and everything again, with the change.');
   if (meta.kind === 'plan') throw new Error('This is a plan. Change it with artifact_plan and this id, and tick steps with artifact_step.');
   const items = meta.kind === 'board' ? readItems(meta, meta.version) : null;
   const target = items && items.find(i => i.id === frame && i.type === 'frame');
@@ -730,4 +740,4 @@ function modelFile(id, version) {
   return name && fs.existsSync(file(id, name)) ? file(id, name) : null;
 }
 
-module.exports = { photoProblems, mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, withPaths, lostFiles, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, update, board, savePlan, readPlan, markStep, planText, saveModel };
+module.exports = { photoProblems, mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, withPaths, lostFiles, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, video, update, board, savePlan, readPlan, markStep, planText, saveModel };

@@ -31,6 +31,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 - **Use Windows apps.** Say "open Notepad and write …" and watch Lufas write it, piece by piece. Notepad is the only app for now. Lufas asks first, shows a purple border around the app while it works, and does not use your mouse or keyboard. Notepad opens in front. Click another window and Lufas goes on writing behind it. Move your mouse over the app to pause, or press **Stop** to end it. Lufas asks again before it replaces a file or text that it did not write. With an online model, what is in that window is sent to its company, and Lufas says so before you allow it.
 - **Project notes.** When a chat is full, the AI writes down what was built, what you decided and what is still open. New chats in the same folder read that first, so you can start fresh without explaining everything again. Type `/notes` to save them earlier, and read, change or switch them off under **Read them** in a new chat.
 - **Check the photos.** When the AI adds several photos to an artifact, a second AI looks at them and tells it which ones don't show what their row names. You can also type `/photos`. It needs an AI that can see pictures, and places that look alike can still slip through.
+- **Watch a video.** Attach a video and ask what happens in it. A second AI looks at pictures from the whole video and gets what is said, with times. The result opens in Artifacts: the video with its scenes to jump to, what is heard in each, what could not be checked, and, if you ask, a prompt for an animated version. See [Videos](#videos).
 - **Optional 3D AI.** Turn a picture into a detailed 3D model. It is off until you choose one: see [3D models](#3d-models).
 - **A real browser you share with the AI.** It is built into the Lufas window. Ask the AI to open a page, then click, scroll or type in it yourself. Drag its tabs into any order. What the AI looks up on its own stays in the background, and **Show Lufas's pages** brings it up. A glowing purple border means that Lufas is using the page, and **Stop** is right above it.
 - **"Prove you're human" checks.** When a website shows one, Lufas opens the page with an orange border and waits up to 5 minutes. You complete the check and press **Continue**, and the AI reads the page. Or press **Skip**. Lufas never does such a check for you, and some websites keep asking or refuse Lufas completely. Then open the page in your own browser and paste its text into the chat.
@@ -131,6 +132,17 @@ The chat AI can build simple 3D models from code. For animals, people and other 
 - **The results are still models** without moving parts.
 - TripoSR and TRELLIS.2 are listed, but do not work yet.
 
+## Videos
+
+Attach an `.mp4`, `.webm` or `.mov` with the + button, and ask "What happens in this video?" or "I want an anime version of this".
+
+- **Pictures:** needs an AI that can see pictures, such as the default model. Lufas takes up to 24 pictures from the video, most of them where the picture changes, so something very short can be missed. Small text can be read wrong.
+- **Sound:** press **Download hearing** above the message box once (612 MB, free). After that, Lufas hears speech in many languages and guesses other sounds, such as music. It can miss some, and it can mishear names. It runs on the processor, not the graphics card. Without it, the AI says that the sound was not checked. It hears at most 10 minutes of a video at a time, and the AI is told which part.
+- **Private:** with a local model, the video, its pictures and its sound stay on your PC. With an online model, the pictures and the words go to that provider. The line above the message box says which one it is.
+- **Animated version:** Lufas writes the prompt, in an anime, 3D cartoon or comic book style. It does not make the new video itself. Copy the prompt to a program that does.
+- A 10-second video takes about one to two minutes on the PC above.
+- **Not tried yet:** videos longer than 10 seconds, other languages than English, and people who talk at the same time.
+
 ## Add a model
 
 Open the AI menu in the message box and press **Add a model…** It has three tabs:
@@ -179,7 +191,7 @@ Lufas usually says on screen what is wrong and what to do. For the rest:
 
 Lufas from the setup file keeps your data in `%LOCALAPPDATA%\Lufas`, apart from the program. Updating or uninstalling Lufas does not touch it. Delete that folder yourself to remove everything.
 
-From the git folder, chats, saved Artifacts and settings stay in that folder, in `.opencode-home`, `artifacts` and `workspace/folders.json`. Downloaded 3D AIs, attached pictures for them and your Tripo key are in `models3d`. Git ignores them, so they are not uploaded by accident.
+From the git folder, chats, saved Artifacts and settings stay in that folder, in `.opencode-home`, `artifacts` and `workspace/folders.json`. Downloaded 3D AIs, attached pictures for them and your Tripo key are in `models3d`. The hearing download is in `hearing`: delete that folder to remove it. Git ignores them, so they are not uploaded by accident.
 
 ## Make the setup file
 
@@ -195,6 +207,7 @@ For a release, raise `version` in `desktop/package.json` first. Then put these t
 - [Playwright MCP](https://github.com/microsoft/playwright-mcp), browser control (Apache 2.0)
 - [three.js](https://threejs.org), 3D (MIT)
 - Optional, downloaded only if you ask: [Hunyuan3D 2.0](https://huggingface.co/tencent/Hunyuan3D-2) by Tencent, in a [Windows package](https://github.com/YanWenKun/Hunyuan3D-2-WinPortable) by YanWenKun
+- Optional, downloaded only if you ask, to hear videos: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the Whisper model by OpenAI and the Silero voice finder (MIT), and [MediaPipe](https://github.com/google-ai-edge/mediapipe) with YAMNet by Google (Apache 2.0)
 
 AI models have their own licences. Check them before commercial use.
 

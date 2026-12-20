@@ -184,8 +184,8 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 .welcome.start { max-width: none; margin: 0; }
 .start svg { display: block; margin: 0 auto 18px; border-radius: 50%; background: #8f0f28; }
 .start h1 { color: var(--text); font-size: clamp(24px, 3.4vw, 33px); line-height: 1.2; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
-#chat:has(.start) > :is(#requests, #status, #chatError, #card3d, #under, #composer, #onlineNote, #startMore) { width: min(720px, 100% - 32px); margin-left: auto; margin-right: auto; }
-#chat:has(.start) > :is(#under, #onlineNote) { order: 1; }
+#chat:has(.start) > :is(#requests, #status, #chatError, #card3d, #under, #composer, #videoNote, #onlineNote, #startMore) { width: min(720px, 100% - 32px); margin-left: auto; margin-right: auto; }
+#chat:has(.start) > :is(#under, #videoNote, #onlineNote) { order: 1; }
 #chat:has(.start) > #startMore { order: 2; display: flex; flex-direction: column; gap: 32px; padding: 20px 0 40px; }
 #chat:has(.start) .menu { top: calc(100% + 6px); bottom: auto; max-height: 38vh; } /* there is more room below */
 #startMore { container-type: inline-size; }

@@ -90,6 +90,31 @@ const TOOLS = [
     },
   },
   {
+    name: 'video',
+    description: 'Show the user a video beside the chat, with its scenes to jump to, what is heard in each, and a prompt for an animated version. Use it after the video helper watched the video, with the facts from its report. '
+      + 'Never use it for a video that nobody watched. Lufas makes the page: you give no HTML.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: text('Only to change one: its artifact id. Then give everything again, with the change'),
+        title: text('Short name shown to the user'),
+        file: text('The full path of the video, copied exactly'),
+        scenes: {
+          type: 'array', description: 'Every scene of the report, in order',
+          items: {
+            type: 'object',
+            properties: { from: text('Where it starts, such as 0:02'), to: text('Where it ends, such as 0:05'), text: text('What is seen, in one short sentence'), heard: text('What is heard, with spoken words in quotation marks. Leave it out when nothing is') },
+            required: ['from', 'to', 'text'],
+          },
+        },
+        prompt: text('Only when the user wants a prompt or an animated version: the PROMPT of the report, without a style'),
+        style: { type: 'string', enum: ['Anime', '3D cartoon', 'Comic book'], description: 'The style the user named. They can change it on the page' },
+        not_checked: { type: 'array', items: { type: 'string' }, description: 'Every UNSURE line of the report' },
+      },
+      required: ['title', 'file', 'scenes'],
+    },
+  },
+  {
     name: 'update',
     description: 'Change part of an existing artifact by replacing pieces of text. Put every change for the request in one call: '
       + 'they are saved together as one new version and shown.',
@@ -260,6 +285,26 @@ async function make3d({ picture, file, title, id }) {
       + `Tell the user this in one sentence and stop. Do not wait, check or build it another way. Picture id: ${data.job.picture}`;
 }
 
+// The facts come from the report of the video helper. A scene with a wrong time would jump to the wrong place.
+function showVideo(input) {
+  const { secondsOf, clock } = require('./video.js');
+  const line = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  const file = path.resolve(input.file);
+  if (!path.isAbsolute(input.file) || !fs.existsSync(file)) throw new Error(`There is no file ${input.file}. Copy the full path of the video exactly. Nothing was changed.`);
+  const scenes = list(input.scenes).map((scene, n) => {
+    const from = secondsOf(scene?.from), to = secondsOf(scene?.to), words = line(scene?.text), heard = line(scene?.heard);
+    if (from === null || to === null || to <= from) throw new Error(`Scene ${n + 1}: "from" and "to" must be times such as 0:02 and 0:05, and "to" must be later. Nothing was changed.`);
+    if (!words) throw new Error(`Scene ${n + 1}: "text" is missing. Nothing was changed.`);
+    return { from, to, text: words, heard: /^(?:nothing|none|silence|no sound|n\/a|-)?\.?$/i.test(heard) ? '' : heard };
+  }).sort((a, b) => a.from - b.from);
+  if (!scenes.length) throw new Error('"scenes" must be a list with at least one scene. Nothing was changed.');
+  // Each scene ends where the next one starts, when the report is less than a second off.
+  scenes.slice(0, -1).forEach((scene, n) => { const next = scenes[n + 1].from; if (next > scene.from && Math.abs(next - scene.to) < 1) scene.to = next; });
+  const made = artifacts.video({ id: input.id, title: input.title, file, scenes, prompt: line(input.prompt), style: input.style, unsure: list(input.not_checked).map(line).filter(Boolean) });
+  return `Version ${made.version} of "${made.title}" is now shown to the user: the video with ${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'} up to ${clock(scenes.at(-1).to)}${input.prompt ? ', and the prompt with a choice of styles' : ''}. `
+    + `You do not need to test this page. Now answer in 2 to 4 sentences: what the video is, and what was not checked. Do not repeat the scenes or the prompt. Artifact id: ${made.id}`;
+}
+
 async function savePdf({ id, version }) {
   let res, data;
   try {
@@ -274,7 +319,7 @@ async function call(name, input) {
   const tool = TOOLS.find(t => t.name === name);
   if (!tool) throw new Error(`Unknown tool: ${name}`);
   for (const key of tool.inputSchema.required || []) {
-    if (!['edits', 'step'].includes(key) && typeof input[key] !== 'string') throw new Error(`"${key}" is missing or is not text.`);
+    if (!['edits', 'step', 'scenes'].includes(key) && typeof input[key] !== 'string') throw new Error(`"${key}" is missing or is not text.`);
   }
   if (name === 'guide_3d') return fs.readFileSync(path.join(__dirname, '..', 'config', 'opencode', 'guide-3d.md'), 'utf8');
   if (name === 'make_3d') return make3d(input);
@@ -288,6 +333,7 @@ async function call(name, input) {
     const made = artifacts.board({ id: input.id, title: input.title, items, remove: list(input.remove) });
     return shownBoard(made, made.items);
   }
+  if (name === 'video') return showVideo(input);
   if (name === 'plan') {
     const given = key => input[key] === undefined || input[key] === null ? undefined : list(input[key]);
     const made = artifacts.savePlan({ id: input.id, title: input.title, goal: input.goal, included: given('included'), notIncluded: given('not_included'), parts: given('parts'), steps: given('steps') });
@@ -311,6 +357,7 @@ async function call(name, input) {
   const meta = artifacts.readMeta(input.id);
   if (!meta) throw new Error(`There is no artifact with id "${input.id}".`);
   if (meta.kind === 'plan') return `${artifacts.planText(artifacts.readPlan(meta.id, meta.version))}\nArtifact id: ${meta.id}`;
+  if (meta.kind === 'video') { const page = artifacts.readHtml(meta.id, meta.version); return `The video page "${meta.title}", version ${meta.version}. The file: ${/<video src="([^"]*)"/.exec(artifacts.withPaths(page))?.[1] || ''} . What is on it:\n${/<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(page)?.[1] || ''}\nTo change it, give everything again to artifact_video with this id.\nArtifact id: ${meta.id}`; }
   const board = artifacts.readBoard(meta.id, meta.version);
   if (meta.kind === 'board' && !input.frame) return `Board "${meta.title}", version ${meta.version}:\n${describe(board.items)}`;
   const found = artifacts.readFrame(meta.id, meta.version, input.frame);

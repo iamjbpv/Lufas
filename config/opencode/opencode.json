@@ -133,6 +133,7 @@
         "artifact_board": "deny",
         "artifact_update": "deny",
         "artifact_step": "deny",
+        "artifact_video": "deny",
         "artifact_make_3d": "deny",
         "files_download": "deny",
         "apps_open": "deny",
@@ -186,6 +187,16 @@
         "browser_wait_for": "allow"
       }
     },
+    "video": {
+      "mode": "all",
+      "description": "Watches a video file with fresh eyes and ears and reports what is seen and said, scene by scene with times. It can also write a prompt for a remake. Use it when the user attached a video and wants to know what is in it, or wants a prompt or an animated version of it. Give it the full path of the video and the question.",
+      "prompt": "{file:./video.md}",
+      "steps": 12,
+      "permission": {
+        "*": "deny",
+        "video_look": "allow"
+      }
+    },
     "notes": {
       "mode": "all",
       "description": "Writes the project notes of a folder from a copy of a chat. Only Lufas starts it.",
@@ -229,10 +240,12 @@
   },
   "permission": {
     "edit": "allow",
+    "video_look": "deny",
     "task": {
       "*": "deny",
       "research": "allow",
-      "photos": "allow"
+      "photos": "allow",
+      "video": "allow"
     },
     "bash": {
       "*": "ask",
@@ -279,6 +292,15 @@
       ],
       "enabled": true,
       "timeout": 1200000
+    },
+    "video": {
+      "type": "local",
+      "command": [
+        "node",
+        "{env:TINKERDECK_HOME}/workspace/video-tools.js"
+      ],
+      "enabled": true,
+      "timeout": 600000
     },
     "artifact": {
       "type": "local",

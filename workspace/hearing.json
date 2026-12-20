@@ -1,0 +1,12 @@
+{
+  "about": "Free programs and models that let Lufas hear a video. They run on the processor of this PC. See hearing.js.",
+  "files": [
+    { "to": "whisper.zip", "size": 9168428, "sha256": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b", "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip", "unpack": "whisper", "licence": "MIT" },
+    { "to": "voices.bin", "size": 885098, "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987", "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin", "licence": "MIT" },
+    { "to": "sounds/yamnet.tflite", "size": 4126810, "sha256": "4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf", "url": "https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite", "licence": "Apache-2.0" },
+    { "to": "sounds/audio_bundle.mjs", "size": 76086, "sha256": "89e8706ed169753d0bf3aa21b368ed9ad617aa010b3ed73f6264ae97ecaeda61", "url": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@1.5.0/audio_bundle.mjs", "licence": "Apache-2.0" },
+    { "to": "sounds/audio_wasm_internal.js", "size": 344634, "sha256": "5f5b88294e33ebb77780880e04921863fa8b5f0540fc7b4fed2e253a7d54cd03", "url": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@1.5.0/wasm/audio_wasm_internal.js", "licence": "Apache-2.0" },
+    { "to": "sounds/audio_wasm_internal.wasm", "size": 23498697, "sha256": "b5fe7c323bcb6b4d647d1f74e068dd963b8237d76d82ac510a47a2b1889d5a44", "url": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@1.5.0/wasm/audio_wasm_internal.wasm", "licence": "Apache-2.0" },
+    { "to": "speech.bin", "size": 574041195, "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin", "licence": "MIT" }
+  ]
+}

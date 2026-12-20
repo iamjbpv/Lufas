@@ -1,5 +1,5 @@
 // The helpers on the page: the / menu, starting one, its row in the list, its answer and the Test it button.
-// helpers.js on the server does the work. The kinds are tester, research, photos, notes and changes.
+// helpers.js on the server does the work. The kinds are tester, research, photos, video, notes and changes.
 'use strict';
 
 const COMMANDS = [
@@ -13,6 +13,7 @@ const WORDS = {
   tester: { name: 'Tester', open: 'Open the tester’s chat', stop: 'Stop the tester', working: 'Tester (working). The report comes here when it is done.', stopped: 'You stopped the tester, so there is no report.' },
   research: { name: 'Research', open: 'Open the research chat', stop: 'Stop the research', working: 'Research (working). The answer comes here when it is done.', stopped: 'You stopped the research, so there is no answer.' },
   photos: { name: 'Photo check', open: 'Open the photo check', stop: 'Stop the photo check', working: 'Photo check (working). The report comes here when it is done.', stopped: 'You stopped the photo check, so there is no report.' },
+  video: { name: 'Video watcher', open: 'Open the video watcher', stop: 'Stop watching' }, // only the AI starts it
   changes: { name: 'Changes check', open: 'Open the changes check', stop: 'Stop the check', working: 'Reading the changes.', stopped: 'You stopped the check.' },
   notes: { name: 'Project notes', open: 'Open the notes chat', stop: 'Stop writing', working: 'Project notes (writing). New chats in this folder will read them first.', stopped: 'You stopped it, so the notes were not saved.' },
 };
@@ -159,6 +160,26 @@ function ownReport(text) {
   return results.length ? el('div', { className: 'md' }, checkList(results), rest ? markdown(rest) : '') : null;
 }
 
+// The report of the video watcher: lines that begin with SUMMARY, SCENE, PROMPT and UNSURE. null for other text.
+function videoReport(text) {
+  if (!/^\W*SCENE\b/im.test(text)) return null;
+  const node = el('div', { className: 'md videoReport' }), scenes = el('ul', { className: 'checks' }), unsure = [];
+  let rest = [], prompt = '';
+  for (const line of text.split('\n')) {
+    const found = /^[\s*`>-]*(SUMMARY|SCENE|PROMPT|UNSURE)\b[\s*`:]*(.*?)`?\s*$/i.exec(line), kind = found?.[1].toUpperCase();
+    if (kind === 'SCENE') {
+      const [when, seen = '', heard = ''] = found[2].split('|').map(part => part.trim());
+      scenes.append(el('li', {}, el('b', { textContent: when.replace(/:$/, '') }), el('span', {}, seen, heard && !/^"?nothing"?\.?$/i.test(heard) ? el('small', { textContent: ` Heard: ${heard}` }) : '')));
+    } else if (kind === 'UNSURE') unsure.push({ kind: 'UNSURE', text: found[2] });
+    else if (kind === 'PROMPT') prompt = found[2];
+    else if (prompt) prompt += `\n${line}`;
+    else rest.push(kind ? found[2] : line);
+  }
+  node.append(markdown(rest.join('\n').trim()), scenes, prompt ? markdown(`**Prompt:** ${prompt.trim()}`) : '', unsure.length ? checkList(unsure) : '');
+  return node;
+}
+const reportOf = (kind, text) => kind === 'video' ? videoReport(text) : kind === 'photos' ? ownReport(text) : null;
+
 // The answer of a helper, in the user's chat.
 const answerNode = (kind, title, body, ...buttons) => el('div', { className: 'report' },
   el('details', { className: 'step', open: true }, el('summary', {}, el('b', { textContent: WORDS[kind].name }), ` ${title}`), el('div', { className: 'body' }, ...body)),
@@ -182,21 +203,22 @@ function reportNode({ text, metadata: { helper, id, sites, auto, again } }) {
     broken ? mini('Ask AI to fix it', () => sendText('Fix what the tester found. Then check it yourself.'), true) : '');
 }
 
-// Research or a photo check that the AI started itself, with the "task" tool. The AI waits for it and uses the answer.
+// Research, a photo check or a video that the AI started itself, with the "task" tool. The AI waits for it and uses the answer.
 function taskNode({ state }) {
-  const kind = state.input?.subagent_type === 'photos' ? 'photos' : 'research', id = state.metadata?.sessionId, working = state.status === 'pending' || state.status === 'running';
+  const kind = ['photos', 'video'].includes(state.input?.subagent_type) ? state.input.subagent_type : 'research', id = state.metadata?.sessionId, working = state.status === 'pending' || state.status === 'running';
   const failed = state.status === 'error' || /state="error"/.test(String(state.output).slice(0, 200));
   const answer = /<task_result>\s*([\s\S]*?)\s*<\/task_result>/.exec(state.output || '')?.[1] || state.error || state.output || '';
   const node = el('details', { className: `step${failed ? ' failed' : ''}` }, el('summary', {}, el('b', { textContent: `${WORDS[kind].name}${working ? ' (working)' : failed ? ' (stopped)' : ''}` }), ` ${state.input?.description || ''}`),
-    el('div', { className: 'body' }, answer ? (kind === 'photos' && ownReport(answer)) || markdown(answer) : el('p', { className: 'meta', textContent: working ? 'The AI goes on when the answer is there.' : 'There is no answer.' })));
-  return el('div', { className: 'task' }, node, el('div', { className: 'acts' }, id ? openButton(kind, id) : '', id && working ? stopButton(kind, id) : ''));
+    el('div', { className: 'body' }, answer ? reportOf(kind, answer) || markdown(answer) : el('p', { className: 'meta', textContent: working ? 'The AI goes on when the answer is there.' : 'There is no answer.' })));
+  const watching = kind === 'video' && working ? watchingNode(state.input?.prompt || '') : '';
+  return el('div', { className: 'task' }, node, watching, el('div', { className: 'acts' }, id ? openButton(kind, id) : '', id && working ? stopButton(kind, id) : ''));
 }
 
 // The first lines of a helper's own chat: who started it, and what it was given.
 function headNode(kind, { copy, used, auto } = {}, given = '') {
   const back = mini('Back to your chat', () => openSession(chat.dir, chat.helper.of));
   const limit = 'It cannot change your files.';
-  const words = kind === 'changes' ? `A second AI explains here what changed in your project. It got the changed lines, not your chat. ${limit}` : kind === 'notes' ? `A second AI writes the project notes here. It has a copy of your chat. ${limit}` : kind === 'photos' ? `A second AI looks at each photo here and compares it with the words of its row. It does not know your chat. ${limit}` : kind === 'research'
+  const words = kind === 'changes' ? `A second AI explains here what changed in your project. It got the changed lines, not your chat. ${limit}` : kind === 'notes' ? `A second AI writes the project notes here. It has a copy of your chat. ${limit}` : kind === 'photos' ? `A second AI looks at each photo here and compares it with the words of its row. It does not know your chat. ${limit}` : kind === 'video' ? `A second AI watches the video here and writes down what is seen and heard. It does not know your chat. ${limit}` : kind === 'research'
     ? (given ? `A second AI looks this up for you. It knows only your question and your last messages. ${limit}` : `Your AI started this research and wrote the question below. ${limit}`)
     : auto ? `A second AI tests here what you reported. It got the page and your words, not what the AI said about it. ${limit}`
     : copy ? `A second AI tests your app here. It has a copy of your chat. ${limit}` : `A second AI tests your app here. Your chat is ${used}% full, so it got a short version. ${limit}`;

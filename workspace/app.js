@@ -109,7 +109,7 @@ for (const b of document.querySelectorAll('#ideas button')) b.onclick = () => {
   box.setSelectionRange(box.value.length, box.value.length);
 };
 
-const RECENT_ICONS = { model: 'M8 1.8 13.5 5v6L8 14.2 2.500 11V5ZM2.500 5 8 8.200 13.500 5M8 8.200v6', board: 'M2.500 2.500h4.500v4.500H2.500ZM9 2.500h4.500v4.500H9ZM2.500 9h4.500v4.500H2.500ZM9 9h4.500v4.500H9Z', page: 'M2 3.500h12v9H2ZM2 6h12', plan: 'M4 4h.01M4 8h.01M4 12h.01M7 4h6M7 8h6M7 12h6' };
+const RECENT_ICONS = { video: 'M2 3.500h12v9H2ZM6.500 6v4l3.500-2Z', model: 'M8 1.8 13.5 5v6L8 14.2 2.500 11V5ZM2.500 5 8 8.200 13.500 5M8 8.200v6', board: 'M2.500 2.500h4.500v4.500H2.500ZM9 2.500h4.500v4.500H9ZM2.500 9h4.500v4.500H2.500ZM9 9h4.500v4.500H9Z', page: 'M2 3.500h12v9H2ZM2 6h12', plan: 'M4 4h.01M4 8h.01M4 12h.01M7 4h6M7 8h6M7 12h6' };
 let drawnRecent = '';
 function drawRecent() {
   const items = [...(artifactData || [])].sort((a, b) => b.updated - a.updated).slice(0, 3);
@@ -174,7 +174,7 @@ function madeBy(parts) {
   const ids = new Set();
   for (const { type, tool, state } of parts) {
     if (type !== 'tool' || state.status !== 'completed') continue;
-    if (/^artifact_(create|update|board|plan|step)$/.test(tool)) {
+    if (/^artifact_(create|update|board|plan|step|video)$/.test(tool)) {
       const id = /Artifact id: ([a-z0-9-]+)\s*$/.exec(state.output || '')?.[1];
       if (id) ids.add(id);
     } else if (tool === 'artifact_make_3d') {
@@ -341,12 +341,13 @@ function showArtifact(id, version) {
   const frame = $('artifactFrame');
   showPlay(false);
   frame.remove();
-  const plan = item.kind === 'plan';
+  const plan = item.kind === 'plan', video = item.kind === 'video';
   $('planView').hidden = !plan;
   $('artifactReload').hidden = plan;
-  frame.src = plan ? 'about:blank' : `http://127.0.0.1:5162/view/${id}/${artifactVersion}#${document.documentElement.dataset.mode}`;
+  // A video page fills the pane: there is nothing to draw on it.
+  frame.src = plan ? 'about:blank' : video ? `http://127.0.0.1:5162/page/${id}/${artifactVersion}#${document.documentElement.dataset.mode}` : `http://127.0.0.1:5162/view/${id}/${artifactVersion}#${document.documentElement.dataset.mode}`;
   $('paneArtifacts').append(frame);
-  $('artifactCode').hidden = item.kind === 'board' || plan; // these are lists of items, not one page
+  $('artifactCode').hidden = item.kind === 'board' || plan || video; // lists of items, or a page that Lufas made
   if ($('artifactCode').hidden) codeOn = false;
   drawCode();
   drawPlan();

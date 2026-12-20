@@ -42,7 +42,7 @@ function onlyAsks(text) {
 
 /* What the AI may still do: look. */
 
-const CHANGES = /^(?:write|edit|patch|multiedit|apply_patch|files_download|apps_(?:open|click|type|save)|artifact_(?!read$|list$)\w+)$/;
+const CHANGES = /^(?:write|edit|patch|multiedit|apply_patch|files_download|apps_(?:open|click|type|save)|artifact_(?!read$|list$|video$)\w+)$/; // artifact_video only shows what was seen
 const READS_ONLY = /\b(?:Invoke-WebRequest|iwr|Invoke-RestMethod|irm|curl(?:\.exe)?|Get-\w+|gc|cat|type|head|tail|Select-String|sls|findstr|grep|gci|ls|dir|Test-Path|Measure-Object|netstat|git (?:status|log|diff|show))\b/i;
 const WRITES = /-OutFile|\s-o\s|\s>{1,2}\s*[^\s&$]|-Method\b|\s-X\s|\s(?:-d|--data)\s|\b(?:Set|Add|Clear|New|Remove|Move|Copy|Rename|Expand|Compress|Start|Stop|Restart|Out-File|Invoke-Expression|iex|npm|npx|pnpm|yarn|pip|mkdir|rm|del|mv|cp|node|python|py|bun|deno|git (?!status|log|diff|show)\w+)\b(?:-[A-Z]\w+)?/i;
 const changes = (tool, args) => CHANGES.test(tool) || (tool === 'bash' && (!READS_ONLY.test(String(args?.command || '')) || WRITES.test(String(args?.command || '')))) || (tool === 'browser_run_code_unsafe');

@@ -58,7 +58,7 @@ const chatItems = () => {
   for (const p of readPins()) if (!items.some(i => i.id === p.id)) items.push({ name: p.name, note: `${folderName(p.dir)}, pinned`, at: 0, open: () => openSession(p.dir, p.id) });
   return items.sort((a, b) => b.at - a.at);
 };
-const KINDS = { board: 'Board', model: '3D model', plan: 'Plan' };
+const KINDS = { board: 'Board', model: '3D model', plan: 'Plan', video: 'Video' };
 const artifactItems = () => (artifactData || []).map(a => ({
   name: a.title, note: `${KINDS[a.kind] || 'Page'}, version ${a.version}, ${timeAgo(a.updated)}`, open: () => openFromLibrary(a.id),
 }));
@@ -104,7 +104,7 @@ function setMode(mode) {
   document.documentElement.dataset.mode = localStorage.mode = mode;
   for (const b of document.querySelectorAll('#mode button')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   const open = $('artifactFrame').getAttribute('src') || '';
-  if (open.includes('/view/')) $('artifactFrame').contentWindow.location.replace(`${open.split('#')[0]}#${mode}`); // the canvas stays where it is
+  if (/\/(?:view|page)\//.test(open)) $('artifactFrame').contentWindow.location.replace(`${open.split('#')[0]}#${mode}`); // the canvas stays where it is
 }
 for (const b of document.querySelectorAll('#mode button')) b.onclick = () => setMode(b.dataset.mode);
 setMode(['dark', 'light', 'auto'].includes(localStorage.mode) ? localStorage.mode : 'dark');

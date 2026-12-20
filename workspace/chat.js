@@ -87,7 +87,7 @@ async function loadChat() {
     ]);
     if (load !== chat.load || id !== chat.id) return;
     chat.messages.clear();
-    chat.helper = session.metadata?.helper ? { kind: session.metadata.helper, of: session.metadata.of } : session.parentID ? { kind: /\(@photos\b/.test(session.title || '') ? 'photos' : 'research', of: session.parentID } : null;
+    chat.helper = session.metadata?.helper ? { kind: session.metadata.helper, of: session.metadata.of } : session.parentID ? { kind: /\(@(photos|video)\b/.exec(session.title || '')?.[1] || 'research', of: session.parentID } : null;
     chat.reverted = session.revert?.messageID || '';
     $('messages').replaceChildren();
     keepBottom(() => {
@@ -98,7 +98,7 @@ async function loadChat() {
     for (const p of permissions) ask(p);
     for (const q of questions) addRequest('question', q);
     setStatus(status[id] || { type: 'idle' });
-    if (chat.helper && !['notes', 'changes'].includes(chat.helper.kind) && chat.busy) selectTab('tabBrowser'); // watch it work
+    if (chat.helper && !['notes', 'changes', 'video'].includes(chat.helper.kind) && chat.busy) selectTab('tabBrowser'); // watch it work
     // Carry on with the model this chat used last.
     const last = messages.filter(m => m.info.role === 'user').pop()?.info;
     const used = last?.model?.modelID && `${last.model.providerID}/${last.model.modelID}`;
@@ -508,6 +508,7 @@ function partNode(m, part) {
   }
   if (part.type === 'text') {
     if (!part.text.trim() || part.synthetic) return null;
+    if (chat.helper?.kind === 'video' && videoReport(part.text)) return videoReport(part.text);
     if (chat.helper && chat.helper.kind !== 'research' && ownReport(part.text)) return ownReport(part.text);
     // The AI's own summary of older messages: kept, but folded away.
     return m.info.summary === true ? el('details', { className: 'step' },
@@ -531,6 +532,8 @@ function describeTool(tool, input) {
   if (tool === 'artifact_create') return ['Create artifact', input.title || ''];
   if (tool === 'artifact_board') return [input.id ? 'Change board' : 'Create board', input.title || input.id || ''];
   if (tool === 'artifact_update') return ['Update artifact', input.id || ''];
+  if (tool === 'artifact_video') return [input.id ? 'Change the video page' : 'Show the video', input.title || ''];
+  if (tool === 'video_look') return ['Watch', `${file(input.file)}${input.from || input.to ? ` from ${input.from || '0:00'}${input.to ? ` to ${input.to}` : ''}` : ''}`];
   if (tool === 'artifact_make_3d') return ['Make 3D model', input.title || ''];
   if (tool === 'artifact_plan') return [input.id ? 'Change plan' : 'Make plan', input.title || input.id || ''];
   if (tool === 'artifact_step') return [`Step ${input.step || ''}`, { doing: 'started', done: `done. ${input.checked || ''}`, todo: 'open again' }[input.status] || ''];
@@ -548,7 +551,7 @@ function describeTool(tool, input) {
 
 // The artifact that a step saved: { version, title, id }, or null.
 function madeIn({ type, tool, state }) {
-  if (type !== 'tool' || state.status !== 'completed' || !/^artifact_(create|update|board|plan)$/.test(tool)) return null;
+  if (type !== 'tool' || state.status !== 'completed' || !/^artifact_(create|update|board|plan|video)$/.test(tool)) return null;
   const found = /^Version (\d+) of "([^\n]*?)" is now [\s\S]*Artifact id: ([a-z0-9-]+)\s*$/.exec(state.output || '');
   return found && { version: Number(found[1]), title: found[2], id: found[3] };
 }
@@ -571,7 +574,7 @@ function toolNode(part) {
     else if (tool === 'write') body.append(el('pre', { textContent: input.content || '' }));
     else if (Object.keys(input).length) body.append(el('pre', { textContent: JSON.stringify(input, null, 2) }));
     for (const a of state.attachments || []) {
-      if (/^data:image\//.test(a.url)) body.append(el('img', { src: a.url, alt: 'Screenshot taken by the AI' }));
+      if (/^data:image\//.test(a.url)) body.append(el('img', { src: a.url, alt: tool === 'video_look' ? 'Pictures from the video' : 'Screenshot taken by the AI' }));
     }
     const output = state.error || state.output;
     if (output && !diff) body.append(el('pre', { textContent: output.slice(0, 20000) }));
@@ -851,7 +854,7 @@ function drawUsage() {
 // A step that changed a file or an artifact. A command can do that too, unless it only reads.
 const SAVES = /-OutFile|\s-o\s|\s>{1,2}\s*[^\s&$]|\b(?:Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Expand-Archive|npm|npx|pnpm|yarn|git|pip|mkdir|rm|del|mv|cp|node|python|py|bun|deno)\b/i;
 const savedSomething = p => p.type === 'tool' && p.state?.status === 'completed'
-  && (/^(?:write|edit|files_download|artifact_(?:create|update|board|plan|step|make_3d))$/.test(p.tool) || (p.tool === 'bash' && SAVES.test(p.state.input?.command || '')));
+  && (/^(?:write|edit|files_download|artifact_(?:create|update|board|plan|step|video|make_3d))$/.test(p.tool) || (p.tool === 'bash' && SAVES.test(p.state.input?.command || '')));
 
 const inK = tokens => tokens < 1000 ? String(tokens) : `${Math.round(tokens / 1000)}k`; // 131072 -> 131k
 
@@ -984,6 +987,7 @@ function drawPictures() {
     remove.setAttribute('aria-label', `Remove ${p.name}`);
     return el('div', { className: 'picture' }, el('img', { src: p.url, alt: p.name }), remove);
   }), ...fileNodes());
+  drawVideoNote();
 }
 
 // Plan first uses the "planner" agent from opencode.json, which cannot change files or run commands.
@@ -992,7 +996,7 @@ function setPlanFirst(on) {
   chat.plan = on && Boolean(chat.canPlan) && !chat.helper;
   $('planFirst').hidden = !chat.canPlan || Boolean(chat.helper);
   $('planFirst').setAttribute('aria-pressed', chat.plan);
-  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : chat.helper.kind === 'photos' ? 'Ask the photo checker something else' : chat.helper.kind === 'notes' ? 'Ask something about these notes' : chat.helper.kind === 'changes' ? 'Ask something about these changes' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
+  $('prompt').placeholder = chat.helper ? (chat.helper.kind === 'tester' ? 'Ask the tester to try something else' : chat.helper.kind === 'photos' ? 'Ask the photo checker something else' : chat.helper.kind === 'video' ? 'Ask something else about this video' : chat.helper.kind === 'notes' ? 'Ask something about these notes' : chat.helper.kind === 'changes' ? 'Ask something about these changes' : 'Ask the research helper something else') : chat.plan ? 'Describe what to plan, or what to change in the plan' : 'Describe what to build or fix';
 }
 $('planFirst').onclick = () => { setPlanFirst(!chat.plan); $('prompt').focus(); };
 
@@ -1042,7 +1046,7 @@ async function send(force) {
   const { dir } = chat;
   let { id } = chat;
   const draft = { since: Date.now(), node: el('div', { className: 'user' }, text && el('div', { textContent: text }),
-    ...pictures.map(p => el('img', { src: p.url, alt: p.name })), ...files.map(f => fileChip(f.name, 'Attached'))) };
+    ...pictures.map(p => el('img', { src: p.url, alt: p.name })), ...files.map(f => isVideo(f.name) ? videoChip({ name: f.name, file: f.file, size: f.size }) : fileChip(f.name, 'Attached'))) };
   const here = () => chat.draft === draft || (chat.dir === dir && chat.id === id && id !== '');
   const planning = chat.plan, helper = chat.helper?.kind;
   const extra = webParts3d(), tools = { artifact_make_3d: !planning && !helper && toolOn3d(pictures) };

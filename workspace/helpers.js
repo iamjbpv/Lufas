@@ -5,11 +5,13 @@
 //   "task" tool. opencode runs that kind itself, and its chat has a parentID.
 // - photos: looks at the photos of an artifact and says which do not show what their row names. The AI starts it after
 //   it added photos, with "task", or the user does with /photos.
+// - video: watches a video that the user attached (video.js) and says what is seen and heard, with times. Only the AI
+//   starts it, with "task".
 // - notes: writes the project notes from a copy of the chat (notes-store.js). The user starts it with /notes.
 // - changes: says in plain words what changed since the last save, for the Changes window (changes.js). The user starts it
 //   with Check changes or /changes. Its answer goes to that window, not to the chat.
-// What each may do is in opencode.json, and how it works is in tester.md, research.md, photos.md, notes.md and changes.md. For the chats started
-// here, opencode keeps what they are in the "metadata" of the chat:
+// What each may do is in opencode.json, and how it works is in tester.md, research.md, photos.md, video.md, notes.md and changes.md. For the
+// chats started here, opencode keeps what they are in the "metadata" of the chat:
 // { helper: <kind>, of: <chat>, done: 'report' | 'stopped' | 'failed' }. No "done" yet: it is still working.
 'use strict';
 const path = require('path');
@@ -23,6 +25,7 @@ const KINDS = {
   tester: { name: 'Tester', command: '/test' },
   research: { name: 'Research', command: '/research' },
   photos: { name: 'Photo check', command: '/photos' },
+  video: { name: 'Video watcher' },
   notes: { name: 'Project notes', command: '/notes' },
   changes: { name: 'Changes check', command: '/changes' },
 };
@@ -31,8 +34,8 @@ const LONGEST = 4000; // characters of the report
 const FRESH = 10 * 60000; // ms. After a longer time, such as a night, the AI does not go on by itself
 const SETTLE = 3000; // ms. The plugins may send an AI on right after it stops: see loop-stop.js and tool-text.js
 
-// opencode names the chat of a task "... (@photos subagent)".
-const kindOf = session => KINDS[session?.metadata?.helper] ? session.metadata.helper : !session?.parentID ? '' : /\(@photos\b/.test(session.title || '') ? 'photos' : 'research';
+// opencode names the chat of a task "... (@photos subagent)". Research has no name of its own here.
+const kindOf = session => KINDS[session?.metadata?.helper] ? session.metadata.helper : !session?.parentID ? '' : /\(@(photos|video)\b/.exec(session.title || '')?.[1] || 'research';
 const fail = message => { throw new Error(message); };
 const cut = (text, most) => text.length <= most ? text : `${text.slice(0, most).trimEnd()} (cut off)`;
 const textOf = ({ parts }) => parts.filter(p => p.type === 'text' && !p.ignored && !p.synthetic).map(p => p.text.trim()).filter(Boolean).join('\n\n');
@@ -174,7 +177,7 @@ End with the report.`,
 
   // auto: which test this is for one report of the user, when Lufas starts it itself.
   async function start({ kind, dir, chat = '', ask = '', model, root = '' }, auto = 0) {
-    if (!Object.hasOwn(KINDS, kind) || !folders().includes(dir) || !/^[A-Za-z0-9_]*$/.test(chat) || typeof ask !== 'string' || typeof root !== 'string' || typeof model?.providerID !== 'string' || typeof model?.modelID !== 'string') fail('Not understood');
+    if (!Object.hasOwn(prepare, kind) || !folders().includes(dir) || !/^[A-Za-z0-9_]*$/.test(chat) || typeof ask !== 'string' || typeof root !== 'string' || typeof model?.providerID !== 'string' || typeof model?.modelID !== 'string') fail('Not understood');
     ask = ask.trim();
     if (kind === 'research' && !ask) fail('Write what to look up behind /research.');
     if (!chat) {

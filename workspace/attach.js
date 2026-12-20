@@ -75,6 +75,7 @@ const fileChip = (name, note, ...more) => el('div', { className: 'fileChip', tit
 function fileNodes() {
   return chat.files.map((f, n) => {
     const remove = el('button', { type: 'button', textContent: '×', ariaLabel: `Remove ${f.name}`, onclick: () => { chat.files.splice(n, 1); drawPictures(); } });
+    if (isVideo(f.name)) return videoChip({ name: f.name, file: f.file, size: f.size }, remove);
     return fileChip(f.name, f.text === undefined ? `${fileSize(f.size)}, copied to the project when sent` : fileSize(f.size), remove);
   });
 }
@@ -114,7 +115,8 @@ async function fileParts(files, dir) {
     if (f.savedIn !== dir) {
       Object.assign(f, { saved: await saveFile(dir, f.name, f.file), savedIn: dir });
     }
-    parts.push({ type: 'text', synthetic: true, text: `The user attached a file. It is saved as ${JSON.stringify(fullPath(dir, f.saved))}.${/\.(?:mp4|webm|mov|m4v|mp3|wav|ogg|m4a|jpe?g|png|webp|gif)$/i.test(f.saved) ? ' To show or play it in a page, write exactly that path.' : ''}` });
+    if (isVideo(f.saved)) rememberShot(f.file, fullPath(dir, f.saved));
+    parts.push({ type: 'text', synthetic: true, text: `The user attached a file. It is saved as ${JSON.stringify(fullPath(dir, f.saved))}.${/\.(?:mp4|webm|mov|m4v|mp3|wav|ogg|m4a|jpe?g|png|webp|gif)$/i.test(f.saved) ? ' To show or play it in a page, write exactly that path.' : ''}${isVideo(f.saved) ? ' This is a video. You cannot see it yourself. When the user wants to know what is in it, or wants a prompt or a remake of it, call task with subagent_type "video" first, and give it this path and the question.' : ''}` });
   }
   return parts;
 }
@@ -122,10 +124,11 @@ async function fileParts(files, dir) {
 // How a sent file looks in the chat.
 function sentFile(part) {
   if (part.type === 'file' && !/^data:image\//.test(part.url)) return fileChip(part.filename || 'File', 'Attached');
-  const saved = part.type === 'text' && part.synthetic && /^The user attached a file\. It is saved in the project as (".*")\.$/.exec(part.text);
+  const saved = part.type === 'text' && part.synthetic && /^The user attached a file\. It is saved (?:in the project )?as ("(?:[^"\\]|\\.)*")\./.exec(part.text);
   if (!saved) return null;
   const file = JSON.parse(saved[1]);
-  return fileChip(file.split('/').pop(), `Saved in ${file.split('/')[0]}`);
+  if (isVideo(file)) return videoChip({ name: file, note: 'Video, saved in the project' });
+  return fileChip(file.split('/').pop(), `Saved in ${file.split('/').at(-2)}`);
 }
 
 /* The folder menu */
