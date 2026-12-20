@@ -5,9 +5,9 @@ const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
-const { app, session, WebContentsView } = require('electron');
+const { app, session, WebContentsView, BrowserWindow } = require('electron');
 
-const AWAY = { x: -20000, y: 0, width: 1280, height: 720 }; // a page nobody is looking at still works, outside the window
+const PARKED = { x: 0, y: 0, width: 1280, height: 720 }; // on screen in the hidden window, so the page keeps animating
 const PORT_OF = /^\w+:\/\/[^/?#]*:(\d+)(?:[/?#]|$)/;
 
 // partition: the name of a separate store for cookies and logins. Without "persist:" it is empty at every start.
@@ -18,6 +18,7 @@ function create({ port, partition, blockedPorts, onUser }) {
   const openers = new Map(); // target id -> the page that opened it
   const clients = new Set();
   let holder = null; // the window the pages are in
+  let park = null; // an invisible on-screen window for pages that are not shown
   let place = null; // where the Browser tab is: { id, x, y, width, height }, or null when it cannot be seen
   let injected = 0; // when a program last clicked or typed
 
@@ -47,8 +48,7 @@ function create({ port, partition, blockedPorts, onUser }) {
 
   function adopt(view) {
     view.setBackgroundColor('#ffffff');
-    view.setBounds(AWAY);
-    holder?.contentView.addChildView(view);
+    mount(view, parked(), PARKED);
     const { webContents: contents } = view;
     contents.setBackgroundThrottling(false);
     contents.setWindowOpenHandler(() => ({ action: 'allow', createWindow: options => {
@@ -80,7 +80,7 @@ function create({ port, partition, blockedPorts, onUser }) {
     contents.on('will-prevent-unload', event => event.preventDefault()); // a page cannot refuse to close
     contents.once('destroyed', () => {
       for (const [id, v] of views) if (v === view) { views.delete(id); openers.delete(id); }
-      try { holder?.contentView.removeChildView(view); } catch {}
+      try { view.host?.contentView.removeChildView(view); } catch {}
     });
   }
   const preferences = () => ({ session: pages(), nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false, focusOnNavigation: false });
@@ -108,12 +108,36 @@ function create({ port, partition, blockedPorts, onUser }) {
     return true;
   }
 
+  // A page parked off screen does not paint, and websites can tell. An invisible window that is still shown
+  // keeps every page in it running like a normal visible tab, without putting it over Lufas.
+  function parked() {
+    if (park && !park.isDestroyed()) return park;
+    park = new BrowserWindow({
+      show: false, width: PARKED.width, height: PARKED.height, x: 0, y: 0,
+      skipTaskbar: true, focusable: false, hasShadow: false, opacity: 0, title: 'Lufas',
+    });
+    park.setIgnoreMouseEvents(true);
+    park.on('closed', () => { park = null; });
+    park.showInactive();
+    return park;
+  }
+
+  function mount(view, target, bounds) {
+    if (view.host !== target) {
+      try { view.host?.contentView.removeChildView(view); } catch {}
+      target.contentView.addChildView(view);
+      view.host = target;
+    }
+    view.setBounds(bounds);
+  }
+
   function arrange() {
+    const away = parked();
     for (const [id, view] of views) {
       const on = Boolean(place) && place.id === id;
-      const next = on ? { x: place.x, y: place.y, width: place.width, height: place.height } : { ...AWAY, width: view.getBounds().width, height: view.getBounds().height };
       view.setBorderRadius(on ? 10 : 0);
-      view.setBounds(next);
+      if (on) mount(view, holder, { x: place.x, y: place.y, width: place.width, height: place.height });
+      else mount(view, away, PARKED);
     }
   }
 
@@ -226,6 +250,8 @@ function create({ port, partition, blockedPorts, onUser }) {
     // False when another program already uses the address, such as the Chrome of start.cmd.
     async start(window) {
       holder = window;
+      window.once('closed', () => { try { park?.destroy(); } catch {} });
+      parked();
       try { await new Promise((done, fail) => { server.once('error', fail); server.listen(port, '127.0.0.1', done); }); } catch { return false; }
       await newPage();
       return true;
