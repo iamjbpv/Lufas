@@ -15,6 +15,8 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { app, parts: { type: 'array', items: { type: 'number' }, description: 'The numbers, in order' } }, required: ['app', 'parts'] } },
   { name: 'type', action: 'type', description: 'Write text in a text field of the window. The text replaces what is in the field, or comes below it with add. Never passwords, card numbers or other private data.',
     inputSchema: { type: 'object', properties: { app, part: { type: 'number', description: 'The number of the text field' }, text: { type: 'string' }, add: { type: 'boolean', description: 'Keep the text that is there and write below it' } }, required: ['app', 'part', 'text'] } },
+  { name: 'save', action: 'save', description: 'Save the text of your Notepad tab as a file. Lufas writes the file, so do not use the menus of Notepad for it. The user is asked before an old file is replaced.',
+    inputSchema: { type: 'object', properties: { app, file: { type: 'string', description: 'Full path, such as C:/Users/Name/Documents/list.txt' } }, required: ['app', 'file'] } },
 ];
 
 const gone = new Set(); // steps that opencode does not wait for any more
@@ -28,7 +30,7 @@ async function use({ action }, input, id) {
   if (typeof parts === 'string') { try { parts = JSON.parse(parts); } catch {} } // small models sometimes send the list as text
   let from;
   try { from = JSON.parse(input.lufas); } catch { throw new Error('Lufas does not know which chat this is, so the app was not used. Tell the user to restart Lufas.'); }
-  let reply = await post({ ...from, action, app: input.app, refs: [parts].flat(), ref: input.part, text: String(input.text ?? ''), add: input.add === true || input.add === 'true' });
+  let reply = await post({ ...from, action, app: input.app, refs: [parts].flat(), ref: input.part, text: String(input.text ?? ''), add: input.add === true || input.add === 'true', file: String(input.file ?? '') });
   while (reply.wait && !gone.has(id)) reply = await post({ wait: reply.wait });
   gone.delete(id);
   if (reply.error || !reply.text) throw new Error(reply.error || 'The step was stopped.');

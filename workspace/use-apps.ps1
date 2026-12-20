@@ -9,8 +9,10 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 public static class Win {
   public struct Rect { public int Left, Top, Right, Bottom; }
   public struct Point { public int X, Y; }
@@ -52,6 +54,102 @@ public static class Win {
     }
     return seen >= 3;
   }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out Point at);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint one, uint other, bool on);
+  [DllImport("user32.dll")] static extern bool IsGUIThread(bool make);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  public static bool InFront(IntPtr window) { var front = GetForegroundWindow(); return front != IntPtr.Zero && GetAncestor(front, 3) == window; }
+  public static bool UnderMouse(IntPtr window) { Point at; if (!GetCursorPos(out at)) return false; var hit = WindowFromPoint(at); return hit != IntPtr.Zero && GetAncestor(hit, 3) == window; }
+
+  // Keeps the app behind the work of the user. Windows brings an app in front when it opens, or when it opens a window of
+  // its own. While a step runs, and a moment after it, the window the user was in gets the focus back at once.
+  static readonly object door = new object();
+  static string[] names = new string[0];
+  static IntPtr home;
+  static long until;
+  const int Settle = 150; // how long a Store app needs after it is in its frame, while it opens
+  static volatile bool opening;
+  static bool running;
+  public static volatile bool Stuck; // Windows did not let us give the focus back
+  static long Tick() { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; }
+  static bool Named(uint id) { try { using (var p = Process.GetProcessById((int)id)) return Array.IndexOf(names, p.ProcessName) >= 0; } catch { return false; } }
+  static bool OfApp(IntPtr window) {
+    uint id; GetWindowThreadProcessId(window, out id);
+    if (Named(id)) return true;
+    if (Class(window) == "ApplicationFrameWindow") foreach (var p in ProcessesIn(window)) if (Named(p)) return true;
+    return false;
+  }
+  static bool Pressed(params int[] keys) { bool any = false; foreach (var key in keys) if ((GetAsyncKeyState(key) & 0x8001) != 0) any = true; return any; }
+  // Did the user go to this window? With Alt, Tab or the Windows key, or with a click on it or on the taskbar.
+  static bool ByUser(IntPtr window, bool keys, bool mouse) {
+    if (keys) return true;
+    Point at;
+    if (!mouse || !GetCursorPos(out at)) return false;
+    var hit = GetAncestor(WindowFromPoint(at), 3);
+    return hit == GetAncestor(window, 3) || Class(hit).StartsWith("Shell_");
+  }
+  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int how);
+  [DllImport("user32.dll")] static extern uint SendInput(uint count, byte[] inputs, int size);
+  static void GiveBack(IntPtr front, bool harder) {
+    // Windows only lets a program set the focus that had the last input. This one is empty: no movement and no button.
+    SendInput(1, new byte[40], IntPtr.Size == 8 ? 40 : 28);
+    var app = GetAncestor(front, 3);
+    uint id, mine = GetCurrentThreadId(), one = GetWindowThreadProcessId(front, out id), two = GetWindowThreadProcessId(home, out id);
+    bool first = one != mine && AttachThreadInput(mine, one, true), second = two != mine && two != one && AttachThreadInput(mine, two, true);
+    try { SetForegroundWindow(home); } finally { if (first) AttachThreadInput(mine, one, false); if (second) AttachThreadInput(mine, two, false); }
+    // Windows still refuses. An app that goes down for a moment always lets go of the focus. It comes back without it.
+    if (harder && GetForegroundWindow() != home) { ShowWindowAsync(app, 7); Thread.Sleep(40); SetForegroundWindow(home); ShowWindowAsync(app, 4); }
+    SetWindowPos(app, home, 0, 0, 0, 0, 0x4013); // behind it, with the same size and place, without making it active
+  }
+  public static void StayBehind(string process, int ms, bool opens = false) {
+    opening = opens;
+    lock (door) {
+      until = Tick() + ms;
+      if (Array.IndexOf(names, process) < 0) { var more = new List<string>(names); more.Add(process); names = more.ToArray(); }
+      if (running) return;
+      home = GetForegroundWindow();
+      Stuck = false;
+      if (home == IntPtr.Zero || OfApp(home)) return; // the user is looking at the app, so there is nothing to keep free
+      running = true;
+    }
+    Pressed(1, 2, 4, 0x09, 0x12, 0x5B, 0x5C); // forgets what was pressed before
+    var thread = new Thread(() => {
+      RealPixels();
+      IsGUIThread(true);
+      long taken = 0, tried = 0, keys = -10000, mouse = -10000, since = 0;
+      var was = IntPtr.Zero;
+      while (true) {
+        lock (door) { if (Tick() > until) { running = false; return; } }
+        if (Pressed(0x09, 0x12, 0x5B, 0x5C)) keys = Tick();
+        if (Pressed(1, 2, 4)) mouse = Tick();
+        var front = GetForegroundWindow();
+        if (front != was) { was = front; since = Tick(); }
+        if (front == home || front == IntPtr.Zero) { taken = 0; Stuck = false; }
+        else if (ByUser(front, Tick() - keys < 800, Tick() - mouse < 800)) {
+          if (OfApp(front)) { lock (door) { running = false; until = 0; return; } } // the user wants to see the app
+          home = front;
+        }
+        // A Store app that just opened is an empty frame first. Windows cancels the opening when that loses the focus, so wait for the app in it.
+        else if (Class(front) == "ApplicationFrameWindow" && !OfApp(front)) { if (Tick() - since > 3000) home = front; }
+        else if (OfApp(front) || !IsWindow(home)) {
+          if (taken == 0) taken = Tick(); else if (Tick() - taken > 600 + Settle) Stuck = true;
+          if (!IsWindow(home)) home = front;
+          else if (Tick() - taken >= (opening && Class(front) == "ApplicationFrameWindow" ? Settle : 0)) {
+            bool harder = Tick() - taken > 150 + Settle && Tick() - tried > 400;
+            if (harder) tried = Tick();
+            GiveBack(front, harder);
+          }
+        }
+        else if (Tick() - since > 800) home = front; // something else came up and stayed
+        Thread.Sleep(10);
+      }
+    });
+    thread.IsBackground = true;
+    thread.Start();
+  }
 }
 '@
 [Win]::RealPixels()
@@ -82,6 +180,7 @@ function Find-AppWindows($app) {
 
 function Open-App($app) {
   $before = @(Find-AppWindows $app | ForEach-Object { $_.ToInt64() })
+  [Win]::StayBehind($apps[$app].process, 20000, $true)
   Start-Process $apps[$app].start
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Milliseconds 250
@@ -198,18 +297,24 @@ function Set-PartText([int]$ref, [string]$text, [string]$was) {
   return @{ text = Get-Text $element }
 }
 
+# Where a part is on the screen, so the user sees what is being used.
+function Get-Spot([int]$ref) {
+  try { $r = $script:seen[$ref - 1].Current.BoundingRectangle; if ($r.IsEmpty -or $r.Width -le 0) { return $null }; return @{ x = [int]$r.X; y = [int]$r.Y; width = [int]$r.Width; height = [int]$r.Height } } catch { return $null }
+}
+
 function Answer($ask) {
   $window = [IntPtr][int64]$(if ($ask.window) { $ask.window } else { 0 })
   switch ($ask.do) {
     'folders' { return @{ home = $env:USERPROFILE; documents = [Environment]::GetFolderPath('MyDocuments'); desktop = [Environment]::GetFolderPath('Desktop') } }
-    'open' { if (-not $apps.ContainsKey([string]$ask.app)) { throw 'This app is not allowed.' }; return Open-App $ask.app }
+    'open' { if (-not $apps.ContainsKey([string]$ask.app)) { throw 'This app is not allowed.' }; $made = Open-App $ask.app; [Win]::StayBehind($apps[$ask.app].process, 1500); $made.stuck = [Win]::Stuck; return $made }
+    'spot' { return @{ spot = Get-Spot $ask.ref } }
     'read' { return Read-Window $window }
-    'press' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; return @{ opens = [string](Use-Part $ask.ref) } }
-    'type' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; return Set-PartText $ask.ref $ask.text $ask.was }
+    'press' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; [Win]::StayBehind($apps[$ask.app].process, 1500); $opens = [string](Use-Part $ask.ref); return @{ opens = $opens } }
+    'type' { if (-not [Win]::IsWindow($window)) { throw 'CLOSED' }; [Win]::StayBehind($apps[$ask.app].process, 1500); return Set-PartText $ask.ref $ask.text $ask.was }
     'where' {
       if (-not [Win]::IsWindow($window)) { return @{ gone = $true } }
       $b = [Win]::Box($window)
-      return @{ x = $b.Left; y = $b.Top; width = $b.Right - $b.Left; height = $b.Bottom - $b.Top; seen = -not [Win]::IsIconic($window) -and [Win]::InSight($window) }
+      return @{ x = $b.Left; y = $b.Top; width = $b.Right - $b.Left; height = $b.Bottom - $b.Top; seen = -not [Win]::IsIconic($window) -and [Win]::InSight($window); away = [Win]::IsIconic($window) -or [Win]::Cloaked($window); front = [Win]::InFront($window); over = [Win]::UnderMouse($window); stuck = [Win]::Stuck }
     }
   }
   throw 'Unknown question'

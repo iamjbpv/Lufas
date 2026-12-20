@@ -8,16 +8,20 @@
 //   because then what is in the window leaves this PC.
 // - Notepad opens all old tabs of the user again. Lufas takes a new window or tab of its own, and neither the AI nor the steps reach the
 //   other tabs: see ownTabs().
+// - Nothing is pressed or typed before the border is on the screen: see marked(). It lies directly on the window of the app.
+// - The app stays behind the work of the user. When Windows does not allow that, the user decides.
 // - The steps that can lose or send something are asked each time: see pressQuestion() and typeQuestion().
 // - The user's mouse over the app pauses it, Esc or Stop ends it until the next message.
 // - The mouse and the keyboard of the user are never used. The parts of a window are pressed through Windows itself.
 'use strict';
+const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
 const APPS = {
   // ok: Notepad says so about old files that are gone, and then closes their tab.
-  notepad: { name: 'Notepad', tabs: true, sees: 'It opens its own Notepad window, and can read, press and type there.', safe: 'It cannot see your other notes or your other apps.', risky: /\b(?:ok|save all|close window|exit|print|delete|sign|account|share|copilot|rewrite|summari[sz]e|write|draft|discard|settings|recent|clear|send|feedback|don['’]?t save)\b/i },
+  // own: these open a window of their own in front of everything. Lufas does that work itself.
+  notepad: { name: 'Notepad', tabs: true, own: /^(?:save|open|print|page setup)\b/i, sees: 'It opens its own Notepad window, and can read, press and type there.', safe: 'It cannot see your other notes or your other apps.', risky: /\b(?:ok|save all|close window|exit|print|delete|sign|account|share|copilot|rewrite|summari[sz]e|write|draft|discard|settings|recent|clear|send|feedback|don['’]?t save)\b/i },
   calculator: { name: 'Calculator', sees: 'It can see the Calculator window and press its buttons.', safe: 'It cannot see or use your other apps.', risky: /\b(?:clear (?:all )?(?:history|memory)|memory clear|delete|sign|account|send|feedback|privacy)\b/i },
 };
 const ONLY = 'Lufas can use only Notepad and Calculator for now.';
@@ -89,16 +93,48 @@ const TOLD = {
 
 /* What each chat may do, and what is happening now */
 
-const chats = new Map(); // chat -> { allowed: app -> Set of 'local' and 'online', windows: app -> handle, wrote: Set, tabs: Set, no, stopped }
-const of = chat => { if (!chats.has(chat)) chats.set(chat, { allowed: new Map(), windows: new Map(), wrote: new Set(), tabs: new Set(), no: new Map(), stopped: '' }); return chats.get(chat); };
+const chats = new Map(); // chat -> { allowed: app -> Set of 'local' and 'online', windows: app -> handle, wrote: Set, tabs: Set, front: Set, saved: file -> text, no, stopped }
+const of = chat => { if (!chats.has(chat)) chats.set(chat, { allowed: new Map(), windows: new Map(), wrote: new Set(), tabs: new Set(), front: new Set(), saved: new Map(), no: new Map(), stopped: '' }); return chats.get(chat); };
 let now = null; // the chat that uses an app: { chat, turn, app, window, paused, read, ask, steps }
 let asks = 0;
 
 function show(where) { // to the Lufas window, which draws the border
   if (!process.send || !process.connected) return;
-  process.send({ apps: !now?.window || !where?.seen ? null : { name: APPS[now.app].name, state: now.ask ? 'waiting' : now.paused ? 'paused' : 'working', why: now.paused, x: where.x, y: where.y, width: where.width, height: where.height } });
+  if (!now?.window || !where || where.away) shown = false;
+  process.send({ apps: !now?.window || !where || where.away ? null : { window: now.window, front: where.front, over: where.over, spot: now.spot || null, name: APPS[now.app].name, state: now.ask ? 'waiting' : now.paused ? 'paused' : 'working', why: now.paused, x: where.x, y: where.y, width: where.width, height: where.height } });
 }
-let place = null, watching = false;
+let place = null, watching = false, shown = false; // shown: the Lufas window said that the border is on the screen
+// The user always sees which window Lufas uses. Without the border there are no steps. A window that is away (minimized, or
+// on another desktop) has no border, but then the chat says that it is in use.
+async function marked(use) {
+  const at = await tell({ do: 'where', window: use.window });
+  if (at.gone) fail('CLOSED');
+  if (now !== use) fail('STOPPED');
+  place = at;
+  show(at);
+  for (const end = Date.now() + 5000; !shown && !place?.away && now === use && Date.now() < end;) await sleep(50);
+  if (now !== use) fail('STOPPED');
+  if (!shown && !place?.away) fail('Lufas could not show its border around the window, so it did not use the app. Tell the user.');
+}
+// Marks the part that is used now, for a moment.
+async function point(use, ref) {
+  const { spot } = await tell({ do: 'spot', ref }).catch(() => ({}));
+  if (!spot || now !== use) return;
+  use.spot = spot;
+  show(place);
+  await sleep(180);
+  clearTimeout(use.spotEnds);
+  use.spotEnds = setTimeout(() => { use.spot = null; if (now === use) show(place); }, 900);
+}
+// Windows can refuse to leave the app behind the work of the user.
+async function mayComeInFront(use) {
+  const mine = of(use.chat);
+  if (!place?.stuck || mine.front.has(use.app)) return;
+  const name = APPS[use.app].name, answer = await ask(use, { title: `${name} cannot stay behind your other windows`, text: 'If Lufas goes on, it can come in front of what you are doing.', buttons: [{ key: 'no', text: 'Stop here', main: true }, { key: 'yes', text: 'Go on' }] });
+  if (answer === 'yes') { mine.front.add(use.app); return; }
+  stop(true);
+  fail('STOPPED');
+}
 async function watch() {
   if (watching) return;
   watching = true;
@@ -249,7 +285,8 @@ async function makeTab(use) {
   if (parts.some(p => p.kind === 'tab' && of(use.chat).tabs.has(p.key))) return;
   if (!add) fail('Lufas could not make its own tab, so it does not use this window. Tell the user.');
   await going(use);
-  await tell({ do: 'press', window: use.window, ref: add.ref });
+  await marked(use);
+  await tell({ do: 'press', app: use.app, window: use.window, ref: add.ref });
   await adoptTab(use, keysOf(parts));
 }
 
@@ -269,6 +306,7 @@ async function press(use, ref) {
   const view = use.view, part = view.parts.find(p => p.ref === Number(ref));
   if (!part) fail('GONE');
   if (!part.enabled) fail('OFF');
+  if (view.dialog === null && part.kind === 'menu' && APPS[use.app].own?.test(part.name)) fail('This opens a window in front of the work of the user, so Lufas does not press it. To save, use apps_save. For a file that exists, use your file tools.');
   if (view.dialog === null) use.saving = '';
   else if (part.id === '1') use.saving = path.win32.basename(fileField(view)?.text || '');
   const question = pressQuestion(use, part, view);
@@ -276,22 +314,61 @@ async function press(use, ref) {
     const answer = await ask(use, question);
     if (answer === 'stop') fail('STOPPED');
     if (answer !== 'yes') {
-      if (question.kind === 'replace') await tell({ do: 'press', window: use.window, ref: view.parts.find(p => NO.test(p.id)).ref }).catch(() => {});
+      if (question.kind === 'replace') await tell({ do: 'press', app: use.app, window: use.window, ref: view.parts.find(p => NO.test(p.id)).ref }).catch(() => {});
       if (answer === 'other') return 'The user wants to keep the old file. Nothing was saved yet. Save it under another name that does not exist, such as the same name with a 2 behind it.';
       fail(ANSWERED[answer]);
     }
   }
   await going(use);
   if (!use.read) fail('CHANGED');
+  await mayComeInFront(use);
+  await marked(use);
+  await point(use, part.ref);
+  await going(use);
+  if (!use.read) fail('CHANGED');
   const opens = question?.opens || part.id === 'AddButton', before = opens && APPS[use.app].tabs && use.tabs;
-  const { opens: shown } = await tell({ do: 'press', window: use.window, ref: part.ref });
+  const { opens: kind } = await tell({ do: 'press', app: use.app, window: use.window, ref: part.ref });
   if (before) await adoptTab(use, before);
   const menus = v => v.parts.filter(p => p.kind === 'menu').length;
-  use.until = view.dialog !== null ? v => v.dialog !== view.dialog : part.kind !== 'menu' ? null : shown === 'menu' ? v => menus(v) > menus(view) : v => v.dialog !== null;
+  use.until = view.dialog !== null ? v => v.dialog !== view.dialog : part.kind !== 'menu' ? null : kind === 'menu' ? v => menus(v) > menus(view) : v => v.dialog !== null;
   return '';
 }
 
-async function run({ chat, turn, dir, online, model, action, app, refs, ref, text, add }) {
+// Lufas writes the file itself. The Save window of the app would come in front of everything.
+async function save(use, wanted) {
+  const mine = of(use.chat), view = await look(use), field = !view.foreign && view.parts.find(p => p.long && p.kind === 'field');
+  if (!APPS[use.app].tabs || !field) fail('There is no text of Lufas in front that can be saved. Press your own tab first.');
+  if (String(field.text || '').length >= MOST_TEXT) fail('This text is too long for Lufas to save. Tell the user.');
+  let file = String(wanted || '').trim().replace(/^"|"$/g, '').replace(/\//g, '\\').replace(/[. ]+$/, '');
+  if (!path.win32.isAbsolute(file) || !/^[a-z]:\\/i.test(file)) fail('Give the full path of the file, such as C:/Users/Name/Documents/list.txt.');
+  file = path.win32.resolve(file);
+  if (!path.win32.extname(file)) file += '.txt';
+  const name = path.win32.basename(file), text = plain(field.text).replace(/\n/g, '\r\n');
+  const answered = answer => { if (answer === 'stop' || now !== use) fail('STOPPED'); if (answer !== 'yes' && answer !== 'other') fail(ANSWERED[answer]); return answer; };
+  if (!fs.existsSync(path.win32.dirname(file))) fail('This folder does not exist. Choose another one, or make it with your file tools.');
+  const problem = savingProblem(file, use.dir);
+  if (problem) answered(await ask(use, { title: `Let Lufas save ${quote(name)}?`, text: `${problem} ${file}`, buttons: [{ key: 'no', text: 'No' }, { key: 'yes', text: 'Save it there', main: true }] }));
+  await going(use);
+  await marked(use);
+  const other = 'The user wants to keep the old file. Nothing was saved yet. Save it under another name that does not exist, such as the same name with a 2 behind it.';
+  try { fs.writeFileSync(file, text, { flag: 'wx' }); } catch (error) {
+    if (error.code !== 'EEXIST') fail(`The file could not be saved: ${error.message}`);
+    if (!fs.statSync(file).isFile()) fail('This is the name of a folder. Choose another name.');
+    // A file that Lufas saved here before, and that nobody changed since, may get the new text.
+    if (mine.saved.get(file.toLowerCase()) !== fs.readFileSync(file, 'utf8')) {
+      const answer = answered(await ask(use, { kind: 'replace', title: `${quote(name)} already exists`, text: 'Replacing it removes what was in the old file. What should Lufas do?',
+        buttons: [{ key: 'no', text: 'Don’t save' }, { key: 'yes', text: 'Replace the old file' }, { key: 'other', text: 'Save as a new file', main: true }] }));
+      if (answer === 'other') return other;
+      await going(use);
+    }
+    try { fs.writeFileSync(file, text); } catch (problem) { fail(`The file could not be saved: ${problem.message}`); }
+  }
+  if (fs.readFileSync(file, 'utf8') !== text) fail('The file does not hold the right text. Tell the user that saving failed.');
+  mine.saved.set(file.toLowerCase(), text);
+  return `Saved and checked: ${file}. The tab in ${APPS[use.app].name} is a copy that still shows as not saved. Tell the user where the file is.`;
+}
+
+async function run({ chat, turn, dir, online, model, action, app, refs, ref, text, add, file }) {
   if (!process.send) fail('Using Windows apps only works in the window of Lufas, not with start.cmd. Tell the user.');
   app = String(app || '').toLowerCase().trim();
   if (!Object.hasOwn(APPS, app)) fail(`${ONLY} Do not try to use other apps with commands either. Tell the user.`);
@@ -340,11 +417,18 @@ async function run({ chat, turn, dir, online, model, action, app, refs, ref, tex
       if (answer && answer !== 'yes') fail(answer === 'no' ? 'The user wants to keep the text that is there. Make a new tab for your own text, and do not change this one.' : ANSWERED[answer]);
       await going(use);
       if (!use.read) fail('CHANGED');
+      await mayComeInFront(use);
+      await marked(use);
+      await point(use, part.ref);
+      await going(use);
+      if (!use.read) fail('CHANGED');
       const before = plain(part.text), wanted = add && before ? `${before}\n${plain(text)}` : plain(text);
-      const after = await tell({ do: 'type', window: use.window, ref: part.ref, text: wanted, was: String(part.text || '') });
+      const after = await tell({ do: 'type', app, window: use.window, ref: part.ref, text: wanted, was: String(part.text || '') });
       if (plain(after.text) !== plain(wanted)) note = 'The field does not hold exactly the text you gave. Look at it below.';
       mine.wrote.add(plain(after.text));
     }
+    if (action === 'save') note = await save(use, file);
+    await marked(use);
     if (action !== 'read') await sleep(300);
     await going(use);
     let view = await look(use);
@@ -368,7 +452,7 @@ async function step(body) {
   let job = jobs.get(String(body?.wait || ''));
   if (!job) {
     if (body?.wait) return { error: 'Lufas was restarted. Call apps_read.' };
-    if (!/^ses_\w+$/.test(body?.chat || '') || !['open', 'read', 'press', 'type'].includes(body?.action)) return { error: 'Not understood' };
+    if (!/^ses_\w+$/.test(body?.chat || '') || !['open', 'read', 'press', 'type', 'save'].includes(body?.action)) return { error: 'Not understood' };
     const id = `${Date.now()}-${++last}`;
     job = { id, result: null };
     job.ready = run(body).then(text => { job.result = { text }; }, error => { job.result = { error: explain(error.message) }; });
@@ -386,7 +470,7 @@ function state(chat) {
   const mine = chats.get(chat), use = now?.chat === chat ? now : null;
   return {
     allowed: [...(mine?.allowed.keys() || [])].map(app => ({ app, name: APPS[app].name })),
-    using: use?.window ? { name: APPS[use.app].name, paused: use.paused } : null,
+    using: use?.window ? { name: APPS[use.app].name, paused: use.paused, where: place?.away ? 'away' : place && !place.seen ? 'behind' : '' } : null,
     ask: use?.ask ? { id: use.ask.id, ...use.ask.question } : null,
   };
 }
@@ -402,6 +486,7 @@ if (process.send) process.on('message', ({ apps } = {}) => {
   if (apps === 'mouse' || apps === 'pause') pause(apps === 'mouse' ? 'mouse' : 'button');
   if (apps === 'resume') resume();
   if (apps === 'stop') stop(true);
+  if (apps === 'shown') shown = Boolean(now?.window);
 });
 
 module.exports = { step, state, act, waits: chat => Boolean(now?.chat === chat && now.ask), ended: chat => { if (now?.chat === chat) stop(false); }, savingProblem, pressQuestion, typeQuestion };

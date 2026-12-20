@@ -138,7 +138,8 @@
         "apps_open": "deny",
         "apps_read": "deny",
         "apps_click": "deny",
-        "apps_type": "deny"
+        "apps_type": "deny",
+        "apps_save": "deny"
       }
     },
     "tester": {

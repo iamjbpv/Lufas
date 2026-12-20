@@ -541,7 +541,7 @@ function describeTool(tool, input) {
   if (tool === 'todowrite') return ['To-do list', 'updated'];
   if (tool === 'webfetch') return ['Open page', input.url || ''];
   if (tool === 'task') return ['Helper', input.description || ''];
-  if (tool.startsWith('apps_')) return [{ open: 'Open', read: 'Read', click: 'Press a button in', type: 'Write in' }[tool.slice(5)] || 'Use', { notepad: 'Notepad', calculator: 'Calculator' }[input.app] || ''];
+  if (tool.startsWith('apps_')) return [{ open: 'Open', read: 'Read', click: 'Press a button in', type: 'Write in', save: 'Save the text of' }[tool.slice(5)] || 'Use', { notepad: 'Notepad', calculator: 'Calculator' }[input.app] || ''];
   if (tool.startsWith('browser_')) return ['Browser', [tool.replace(/^browser_(browser_)?/, '').replace(/_/g, ' '), input.url || input.element || input.text].filter(Boolean).join(': ')];
   return [tool, ''];
 }
