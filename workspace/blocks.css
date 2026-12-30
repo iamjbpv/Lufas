@@ -62,20 +62,20 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 #model3d option, #model3d optgroup { color: var(--text); background: var(--panel); font-weight: 400; }
 #actions #send, #actions #stop { margin-left: auto; }
 #actions #stop:not([hidden]) + #send { margin-left: 0; }
-#card3d { flex: none; max-height: 60%; overflow-y: auto; margin: 0 12px 8px; padding: 14px 14px 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); font-size: 13px; overflow-wrap: anywhere; }
+#card3d, :is(#cardVideo, #cardMusic) { flex: none; max-height: 60%; overflow-y: auto; margin: 0 12px 8px; padding: 14px 14px 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); font-size: 13px; overflow-wrap: anywhere; }
 /* Stays in view while the text above it scrolls. */
-#card3d .buttons { position: sticky; bottom: 0; margin: 0 -14px; padding: 10px 14px 14px; background: var(--panel); }
-#card3d .small { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; color: var(--dim); font-size: 12.5px; }
-#card3d .link { height: auto; min-height: 28px; padding: 0; border: 0; background: none; box-shadow: none; transform: none; color: var(--accent); font-size: 12.5px; font-weight: 400; text-decoration: underline; }
-#card3d h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
-#card3d p { margin: 6px 0; }
-#card3d a { color: var(--accent); }
-#card3d fieldset { margin: 10px 0; padding: 0; border: 0; }
-#card3d legend { padding: 0; font-weight: 600; }
-#card3d label { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-#card3d label input { width: auto; height: auto; margin: 0; flex: none; accent-color: var(--accent); }
-#card3d input[type=password] { width: 100%; }
-#card3d progress { display: block; width: 100%; height: 8px; margin: 10px 0 6px; accent-color: var(--accent); }
+#card3d .buttons, :is(#cardVideo, #cardMusic) .buttons { position: sticky; bottom: 0; margin: 0 -14px; padding: 10px 14px 14px; background: var(--panel); }
+#card3d .small, :is(#cardVideo, #cardMusic) .small { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; color: var(--dim); font-size: 12.5px; }
+#card3d .link, :is(#cardVideo, #cardMusic) .link { height: auto; min-height: 28px; padding: 0; border: 0; background: none; box-shadow: none; transform: none; color: var(--accent); font-size: 12.5px; font-weight: 400; text-decoration: underline; }
+#card3d h3, :is(#cardVideo, #cardMusic) h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+#card3d p, :is(#cardVideo, #cardMusic) p { margin: 6px 0; }
+#card3d a, :is(#cardVideo, #cardMusic) a { color: var(--accent); }
+#card3d fieldset, :is(#cardVideo, #cardMusic) fieldset { margin: 10px 0; padding: 0; border: 0; }
+#card3d legend, :is(#cardVideo, #cardMusic) legend { padding: 0; font-weight: 600; }
+#card3d label, :is(#cardVideo, #cardMusic) label { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+#card3d label input, :is(#cardVideo, #cardMusic) label input { width: auto; height: auto; margin: 0; flex: none; accent-color: var(--accent); }
+#card3d input[type=password], :is(#cardVideo, #cardMusic) input[type=password] { width: 100%; }
+#card3d progress, :is(#cardVideo, #cardMusic) progress { display: block; width: 100%; height: 8px; margin: 10px 0 6px; accent-color: var(--accent); }
 #artifactBar { flex-wrap: wrap; }
 
 /* The AI's browser */
@@ -187,6 +187,22 @@ details.step > summary b { color: var(--text); font-weight: 500; }
 .videoShot { position: relative; flex: none; display: grid; place-items: center; width: 60px; height: 56px; border-radius: 6px; overflow: hidden; background: var(--stage); }
 #pictures .videoShot img, .user .videoShot img, .videoShot img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; object-fit: cover; }
 .videoShot .videoIcon { position: relative; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgb(14 14 22 / .78); color: #fff; }
+:is(#cardVideo, #cardMusic) textarea, :is(#cardVideo, #cardMusic) input[type=text] { width: 100%; box-sizing: border-box; }
+:is(#cardVideo, #cardMusic) textarea { padding: 8px 10px; resize: vertical; }
+:is(#cardVideo, #cardMusic) .small { display: block; }
+:is(#cardVideo, #cardMusic) h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
+:is(#cardVideo, #cardMusic) video { display: block; max-width: 100%; max-height: 320px; margin: 8px 0; border-radius: 8px; background: #000; }
+:is(#cardVideo, #cardMusic) ul { margin: 6px 0; padding-left: 20px; }
+#cardMusic audio { display: block; width: 100%; margin: 8px 0; }
+:is(#cardVideo, #cardMusic) .videoChoices input[type=text] { width: 180px; }
+.session.allVideos { color: var(--dim); font-size: 12.5px; }
+:is(#cardVideo, #cardMusic) .point { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+:is(#cardVideo, #cardMusic) .point input { width: 84px; height: 34px; }
+:is(#cardVideo, #cardMusic) .clips { margin: 8px 0; padding: 0; list-style: none; }
+:is(#cardVideo, #cardMusic) .clips li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+:is(#cardVideo, #cardMusic) .clips span { flex: 1; min-width: 0; }
+:is(#cardVideo, #cardMusic) .clips button { flex: none; height: 32px; padding: 0 10px; font-size: 12.5px; }
+:is(#cardVideo, #cardMusic) .videoChoices { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 #videoNote { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 12px 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
 #videoNote button { flex: none; height: 30px; color: var(--text); font-size: 12.5px; }
 .watching:empty { display: none; }

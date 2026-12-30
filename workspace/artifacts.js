@@ -429,7 +429,13 @@ function newMeta(title) {
   const id = `${slug || 'page'}-${crypto.randomBytes(3).toString('hex')}`;
   return { id, title, version: 1, updated: Date.now() };
 }
-const create = (title, html) => save(newMeta(title), html);
+// Changes what Lufas remembers about a page, not the page itself.
+function remake(id, made) {
+  const meta = readMeta(id);
+  replaceFile(id, 'meta.json', JSON.stringify({ ...meta, made: { ...meta.made, ...made } }));
+}
+// facts: what Lufas itself wants to remember about the page.
+const create = (title, html, facts) => save({ ...newMeta(title), ...facts }, html);
 const next = meta => ({ ...meta, version: meta.version + 1, updated: Date.now() });
 
 // A video with its scenes: the page video-scenes.html with the facts filled in. id: to make a new version of one.
@@ -740,4 +746,4 @@ function modelFile(id, version) {
   return name && fs.existsSync(file(id, name)) ? file(id, name) : null;
 }
 
-module.exports = { photoProblems, mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, withPaths, lostFiles, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, video, update, board, savePlan, readPlan, markStep, planText, saveModel };
+module.exports = { photoProblems, mediaFile, folderFile, withMedia, withMediaInside, boardLinks, shorten, withPaths, lostFiles, THREE_TAG, GLB_TAG, withModel, modelFile, list, readMeta, readHtml, readBoard, saveBoard, readFrame, create, remake, video, update, board, savePlan, readPlan, markStep, planText, saveModel };

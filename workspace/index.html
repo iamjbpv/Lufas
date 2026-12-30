@@ -15,6 +15,8 @@
 <script src="/add-model.js" defer></script>
 <script src="/helpers-view.js" defer></script>
 <script src="/video-view.js" defer></script>
+<script src="/make-video.js" defer></script>
+<script src="/make-music.js" defer></script>
 <script src="/undo-view.js" defer></script>
 <script src="/notes-view.js" defer></script>
 <script src="/browser-view.js" defer></script>
@@ -22,6 +24,7 @@
 <script src="/apps-view.js" defer></script>
 <script src="/app.js" defer></script>
 <script src="/sidebar.js" defer></script>
+<script src="/page-news.js" defer></script>
 </head>
 <body>
 <section id="sessions" aria-label="Sessions">
@@ -36,6 +39,7 @@
     <button type="button" id="navLibrary"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.8h2.6v10.4H2.5ZM5.1 2.8h2.6v10.4H5.1ZM9.4 3.6l2.4-.6 2.1 9.6-2.4.6Z"/></svg>Your library</button>
   </nav>
   <div id="list"><p class="note">Loading chats…</p></div>
+  <div id="pageNews" role="status" hidden><p><b>Lufas was changed</b><span>Reload to see what is new. Your chats stay.</span></p><button type="button" id="pageNewsGo" class="primary">Reload</button></div>
   <div id="newVersion" role="status" hidden><p><b id="newVersionName"></b><span>Your chats stay. It also installs when you close Lufas.</span></p><button type="button" id="newVersionGo" class="primary">Restart</button></div>
   <div id="mode" role="group" aria-label="Colours">
     <button type="button" data-mode="dark">Dark</button>
@@ -55,6 +59,8 @@
   </header>
   <div id="messages" tabindex="0" aria-label="Messages"></div>
   <div id="requests"></div>
+  <div id="story" role="region" aria-label="Video story" hidden></div>
+  <div id="song" role="region" aria-label="Song" hidden></div>
   <div id="useApps"></div>
   <div id="humanCheck" class="request" role="alert" hidden>
     <p id="humanCheckText"></p>
@@ -67,6 +73,8 @@
   <p id="status" role="status" hidden></p>
   <div id="chatError" class="error" role="alert" hidden></div>
   <div id="card3d" role="region" aria-label="3D models" hidden></div>
+  <div id="cardVideo" role="region" aria-label="Make a video" hidden></div>
+  <div id="cardMusic" role="region" aria-label="Make music" hidden></div>
   <div id="under">
     <div class="menuBox">
       <button type="button" id="folderButton" data-menu="folderMenu" aria-expanded="false" aria-label="Folder the AI works in"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 12.2V3.8a1 1 0 0 1 1-1h3.1l1.6 1.9h5.7a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1Z"/></svg><span id="folderNow"></span><span aria-hidden="true">▾</span></button>
@@ -93,6 +101,8 @@
         <div id="addMenu" class="menu" hidden>
           <button type="button" id="addFiles" class="choice"><span>Add files or pictures</span><small>You can also drop or paste them here</small></button>
           <button type="button" id="addFolder" class="choice"><span>Add folder…</span><small>Choose where the AI works</small></button>
+          <button type="button" id="addVideo" class="choice"><span>Make a video…</span><small>From words, on this PC</small></button>
+          <button type="button" id="addMusic" class="choice" hidden><span>Make music…</span><small>From words or your own song, on this PC</small></button>
         </div>
       </div>
       <input type="file" id="file" multiple hidden>
@@ -102,6 +112,8 @@
       </div>
       <select id="model3d" aria-label="3D model"><option value="off">3D: off</option></select>
       <button type="button" id="setup3d" hidden>3D setup</button>
+      <button type="button" id="makeVideo" aria-expanded="false" title="Makes a short video from your words, on this PC" hidden>Make video</button>
+      <button type="button" id="makeMusic" aria-expanded="false" title="Makes a song from your words, or a longer version of your own song, on this PC" hidden>Make music</button>
       <button type="button" id="planFirst" aria-pressed="false" title="The AI writes a plan first. It cannot change files or run commands until you press Start building." hidden>Plan first</button>
       <button type="button" id="stop" aria-label="Stop" title="Stop" hidden><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 4.5h7v7h-7Z"/></svg></button>
       <button id="send" class="primary" aria-label="Send" title="Send"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.500M4 7.200 8 3.200l4 4"/></svg></button>
@@ -195,6 +207,9 @@
       <button type="button" id="artifactExpand" data-icon="expand">Expand</button>
       <button type="button" id="artifactDownload" data-icon="download">Download</button>
       <button type="button" id="artifactPdf" data-icon="download">Save as PDF</button>
+      <button type="button" id="videoContinue" hidden data-icon="plus">Continue</button>
+      <button type="button" id="videoTrim" hidden data-icon="page">Trim</button>
+      <button type="button" id="videoJoin" hidden data-icon="plus">Join clips</button>
       <button type="button" id="artifactDownload3d" hidden data-icon="model">Download 3D file</button>
     </div>
     <div id="artifactEmpty" class="empty">Ask for a plan, design, chart, small game or 3D model, and it appears here.</div>

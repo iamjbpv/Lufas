@@ -30,7 +30,7 @@ function newSession(dir) {
 }
 
 function markCurrent() {
-  for (const b of document.querySelectorAll('.session')) b.setAttribute('aria-current', b.dataset.id === chat.id);
+  for (const b of document.querySelectorAll('.session')) b.setAttribute('aria-current', b.dataset.id === (songId || (storyId ? rootOf(storyId) : chat.id)));
   markHelpers();
 }
 
@@ -57,11 +57,11 @@ function sessionNode(dir, s) {
 function drawSessions(folders) {
   setFolders(folders.map(f => f.dir));
   sessionData = folders;
-  const key = JSON.stringify(folders) + (localStorage.pins || '') + Math.floor(Date.now() / 60000);
+  const key = JSON.stringify(folders) + (localStorage.pins || '') + videoListKey() + musicListKey() + Math.floor(Date.now() / 60000);
   if (key === lastList) return;
   lastList = key;
   const focused = document.activeElement?.dataset.id;
-  $('list').replaceChildren(...pinnedNodes(folders), ...folders.flatMap(f => {
+  $('list').replaceChildren(...pinnedNodes(folders), ...videoNodes(), ...musicNodes(), ...folders.flatMap(f => {
     const add = el('button', { textContent: '+', title: `New chat in ${f.dir}`, ariaLabel: `New chat in ${folderName(f.dir)}`, onclick: () => newSession(f.dir) });
     const head = el('div', { className: 'folder' }, el('h2', { textContent: folderName(f.dir), title: f.dir }), add);
     if (f.error) return [head, el('p', { className: 'note error', textContent: 'Lufas is not responding. Close it and open it again.' })];
@@ -199,6 +199,8 @@ function chatArtifacts() {
 
 async function switchChat(dir, id) {
   const turn = ++switching;
+  closeStory();
+  closeSong();
   if (!id && $('tabChanges').getAttribute('aria-selected') === 'true') selectTab('tabArtifacts'); // a new chat has no changes
   document.body.classList.toggle('solo', !id); // a new chat has nothing to show on the right yet
   seen = null;
@@ -271,6 +273,7 @@ async function chatOf(item) {
 
 // From the library: go to the chat where it was made. If that chat is gone, show it here until another chat is opened.
 async function openFromLibrary(id) {
+  if (isMadeVideo(artifactData.find(a => a.id === id) || {})) return openMadeVideo(id);
   if (!inThisChat(id)) {
     const turn = switching;
     const item = artifactData.find(a => a.id === id);
@@ -334,7 +337,8 @@ function showArtifact(id, version) {
   $('artifactVersion').value = artifactVersion;
   // On a board, each frame has its own download button.
   $('artifactDownload').hidden = item.kind === 'board';
-  $('artifactPdf').hidden = Boolean(item.kind) && item.kind !== 'page';
+  $('artifactPdf').hidden = (Boolean(item.kind) && item.kind !== 'page') || isMadeVideo(item);
+  showVideoButtons(item);
   $('artifactDownload3d').hidden = item.kind !== 'model';
   drawArtifactTabs();
   // The part after # tells the canvas to be dark or light. Putting the frame back in loads it again, also when only Reload was pressed.
@@ -387,7 +391,10 @@ async function refreshArtifacts() {
   try { items = await (await fetch('/api/artifacts')).json(); } catch { return; }
   if (!Array.isArray(items)) return;
   artifactData = items;
+  if (sessionData.length) drawSessions(sessionData); // the videos in the left menu
   drawRecent();
+  drawStory();
+  drawSong();
   syncArtifacts();
   drawPlan();
 }

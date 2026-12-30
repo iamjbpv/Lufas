@@ -60,10 +60,10 @@ const chatItems = () => {
 };
 const KINDS = { board: 'Board', model: '3D model', plan: 'Plan', video: 'Video' };
 const artifactItems = () => (artifactData || []).map(a => ({
-  name: a.title, note: `${KINDS[a.kind] || 'Page'}, version ${a.version}, ${timeAgo(a.updated)}`, open: () => openFromLibrary(a.id),
+  name: a.title, note: `${KINDS[a.kind] || (isMadeVideo(a) ? 'Video' : 'Page')}, version ${a.version}, ${timeAgo(a.updated)}`, open: () => openFromLibrary(a.id),
 }));
 
-async function openFinder(kind) {
+async function openFinder(kind, words = '') {
   const library = kind === 'library';
   if (library) await refreshArtifacts();
   finderItems = library ? artifactItems() : chatItems();
@@ -71,7 +71,7 @@ async function openFinder(kind) {
   $('finderText').placeholder = library ? 'Find an artifact' : 'Find a chat by its name';
   $('finderText').setAttribute('aria-label', $('finderText').placeholder);
   finder.dataset.empty = library ? 'Nothing here yet. Plans, designs, games and 3D models the AI makes are kept here.' : 'No chats yet.';
-  $('finderText').value = '';
+  $('finderText').value = words;
   drawFinder();
   finder.showModal();
   $('finderText').focus();

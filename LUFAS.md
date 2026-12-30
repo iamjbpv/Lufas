@@ -126,7 +126,21 @@ The AI also gets to see every screenshot it takes (`workspace/browser-tools.js`)
 - Hearing (`workspace/hearing.js`) is a download that the user starts. Each file in `workspace/hearing.json` has its size and checksum, and a wrong file is thrown away. Whisper writes the words and runs on the processor with low priority, because the graphics card is full with the chat model. YAMNet names other sounds, which are always called guesses.
 - The hidden page asks for the sound of the file as `bytes` and not as a video: a download manager, such as IDM, takes sounds and videos away from Chrome and leaves an empty answer. Then the AI is told that the sound was not checked.
 - The AI shows the result with `artifact_video`. It gives only the facts, and Lufas makes the page from `workspace/video-scenes.html`. `workspace/video-view.js` is the card, the line above the message box and the progress in the chat.
-- Still to do: a button that sends the prompt to a video program, such as Kazoku.
+
+**Making videos** (`workspace/video-maker.js`, card in `workspace/make-video.js`): the Make video button, + or `/video` makes a clip of 5 to 15 seconds from words. Lufas brings no video AI. It starts the ComfyUI inside the user's Kazoku and gives it the same steps as Kazoku does, with MiniMax H3 for the pictures and MMAudio for the sound.
+
+**Making music** (`workspace/music-maker.js`, card in `workspace/make-music.js`): the Make music button, + or `/music` makes a song of 30 seconds to 4 minutes from a style and words, with ACE-Step 1.5 (`ace_step_1.5_turbo_aio.safetensors`) in the same ComfyUI. It can also go on from a song that the user has: `music-listen.py` finds the speed, the key and the last beat, and `workspace/comfy-nodes/lufas_music.py` gives the start to the song planner as if it had written it. The real start is put back at the end. When the new part begins with a long silence, Lufas makes it again, at most 3 times. ComfyUI gets that folder with `--extra-model-paths-config`, so nothing in Kazoku changes. A song under Music opens on its own page in the middle, with its player on the right. Both Make video and Make music have an "AI model" list (`MODELS` in `video-maker.js` and `music-maker.js`); a music model that is not here yet has a Download button (`workspace/model-files.js`: 8 connections, Pause and Continue, checksum). Other ACE-Step 1.5 files, and H3 files with "fl2va" in the name, show up in the list by themselves when they are put in the `diffusion_models` folder of ComfyUI.
+
+When a file of the page changes while a window is open, `page-news.js` shows "Lufas was changed" with a Reload button (`page` in `/api/run`). It never reloads by itself, and keeps a message that was not sent yet.
+
+- Kazoku's own page is not used: it calls a placeholder clip "completed", deletes finished videos after an hour and cannot cancel.
+- It is found beside Lufas or beside a project folder, or the user gives the folder. The button only shows when it is found.
+- It waits for the chat and clears the graphics card like a 3D model does (`clearCard` in `models3d.js`). One video or 3D model at a time.
+- A ComfyUI that Lufas started is closed afterwards. One that was already open stays open.
+- The finished video goes in the library, and in the list Videos in the left menu (`videoNodes`). It belongs to no chat: a click opens its story in the middle, with all scenes that go on from the same first video (`rootOf`) and the box for the next one. What the program said is in `last-video.log` in the 3D models folder.
+- Spoken words and music are made by H3 itself (`fullPrompt`), together with the picture, so lips can match. Without them, MMAudio makes the sounds. Kazoku's notes call the speech of H3 in ComfyUI broken. ComfyUI changed it in 0.31, and the wiring here is that of the official template.
+- **Continue** makes the next clip from the last picture of a clip (`first_frame` of `MiniMaxH3ImageToVideo`), in the same shape. **Join clips** puts clips in one video, and leaves out the picture that would be seen twice. **Trim** cuts the start or end and saves it as a new version, so the clip as it was stays. `workspace/video-clips.py` does the parts that read video, with the Python of ComfyUI. What a clip came from is in `made` in its `meta.json`. The first clip of a story also keeps the order that the user gave its scenes, and Join starts with that order.
+- Not yet: the user's own picture to start from, characters from photos, and the AI starting a video by itself.
 
 ## 4. Telling the truth
 

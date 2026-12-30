@@ -1085,12 +1085,17 @@ async function send(force) {
   const pictures = [...chat.pictures];
   const files = [...chat.files];
   if ((!text && !pictures.length && !files.length) || chat.sending) return;
+  const film = /^\/video(?:\s+([\s\S]*))?$/i.exec(text);
+  if (film) { $('prompt').value = ''; fitPrompt(); return openMakeVideo(film[1] || ''); }
+  const song = makeMusic.state?.comfy && /^\/music(?:\s+([\s\S]*))?$/i.exec(text);
+  if (song) { $('prompt').value = ''; fitPrompt(); return openMakeMusic(song[1] || ''); }
   const command = commandIn(text);
   if (command) return startHelper(command.kind, command.ask);
   const model = currentModel();
   if (!model) return showError('No AI model was found. Check that opencode is running.');
   if (!isInstalled(model)) return showError(`${model.name} cannot run. ${chat.ollamaOff || 'It is not installed'}. Choose another model.`);
   if (pictures.length && !model.pictures) return showError(`${model.name} cannot read pictures. Choose another model or remove the picture.`);
+  if (!isOnline(model) && (cardBusyVideo() || cardBusyMusic())) return showError(`A ${cardBusyVideo() ? 'video' : 'song'} is being made on the graphics card. Wait until it is ready, or press Cancel.`);
   if (!isOnline(model) && cardBusy3d()) return showError('The 3D AI is using the graphics card. Wait until it is ready, or press Cancel.');
   if (force !== true && !chat.plan && hintBeforeSend(text)) return;
   // The message moves into the chat at once. Loading a local model can take a minute or more.

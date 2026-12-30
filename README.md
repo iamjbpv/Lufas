@@ -32,6 +32,7 @@ Lufas is a free AI agent for Windows that builds things with you. Ask for an app
 - **Project notes.** When a chat is full, the AI writes down what was built, what you decided and what is still open. New chats in the same folder read that first, so you can start fresh without explaining everything again. Type `/notes` to save them earlier, and read, change or switch them off under **Read them** in a new chat.
 - **Check the photos.** When the AI adds several photos to an artifact, a second AI looks at them and tells it which ones don't show what their row names. You can also type `/photos`. It needs an AI that can see pictures, and places that look alike can still slip through.
 - **Watch a video.** Attach a video and ask what happens in it. A second AI looks at pictures from the whole video and gets what is said, with times. The result opens in Artifacts: the video with its scenes to jump to, what is heard in each, what could not be checked, and, if you ask, a prompt for an animated version. See [Videos](#videos).
+- **Make videos and songs.** With your own ComfyUI, Lufas makes short clips from words, goes on with a clip, trims and joins them, and makes songs. Lufas does not bring these AIs: see [Make videos and music](#make-videos-and-music).
 - **Optional 3D AI.** Turn a picture into a detailed 3D model. It is off until you choose one: see [3D models](#3d-models).
 - **A real browser you share with the AI.** It is built into the Lufas window. Ask the AI to open a page, then click, scroll or type in it yourself. Drag its tabs into any order. What the AI looks up on its own stays in the background, and **Show Lufas's pages** brings it up. A glowing purple border means that Lufas is using the page, and **Stop** is right above it.
 - **"Prove you're human" checks.** When a website shows one, Lufas opens the page with an orange border and waits up to 5 minutes. You complete the check and press **Continue**, and the AI reads the page. Or press **Skip**. Lufas never does such a check for you, and some websites keep asking or refuse Lufas completely. Then open the page in your own browser and paste its text into the chat.
@@ -143,6 +144,17 @@ Attach an `.mp4`, `.webm` or `.mov` with the + button, and ask "What happens in 
 - A 10-second video takes about one to two minutes on the PC above.
 - **Not tried yet:** videos longer than 10 seconds, other languages than English, and people who talk at the same time.
 
+## Make videos and music
+
+The **Make video** and **Make music** buttons only show when Lufas finds a ComfyUI: in a folder `Kazoku\ComfyUI` beside Lufas or beside one of your projects, with its Python in `venv`. Lufas starts it, uses it and closes it again.
+
+- **Video:** MiniMax H3 makes clips of 5 to 15 seconds from words, with sound, speech or music. Choose fast, or high quality, which is much slower. Its files are not downloaded by Lufas, and [its licence](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) does not allow using it in the US, EU, UK or South Korea.
+- **Stories:** a clip opens with all its scenes. Make the next one from its last picture, change the order, trim clips and join them into one video.
+- **Music:** ACE-Step 1.5 makes songs of 30 seconds to 4 minutes from a style and your words. Press **Download** in the card to get a model (10 GB each, free).
+- **Going on from your own song:** Lufas keeps your part and the AI makes the rest. The new part can sound like another song with another singer.
+- **Your own model files:** other ACE-Step 1.5 files, and H3 files with "fl2va" in the name, show up in the list when you put them in the `diffusion_models` folder of ComfyUI.
+- They need the graphics card, so a local chat AI cannot answer meanwhile. It was only tried on the PC above. A finished high-quality video, and XL Turbo, are not tried yet.
+
 ## Add a model
 
 Open the AI menu in the message box and press **Add a model…** It has three tabs:
@@ -208,6 +220,7 @@ For a release, raise `version` in `desktop/package.json` first. Then put these t
 - [Playwright MCP](https://github.com/microsoft/playwright-mcp), browser control (Apache 2.0)
 - [three.js](https://threejs.org), 3D (MIT)
 - Optional, downloaded only if you ask: [Hunyuan3D 2.0](https://huggingface.co/tencent/Hunyuan3D-2) by Tencent, in a [Windows package](https://github.com/YanWenKun/Hunyuan3D-2-WinPortable) by YanWenKun
+- Optional, for videos and music: [ComfyUI](https://github.com/comfyanonymous/ComfyUI) with [MiniMax H3](https://huggingface.co/MiniMaxAI/MiniMax-H3) and [ACE-Step 1.5](https://github.com/ACE-Step/ACE-Step-1.5) (MIT). You install ComfyUI and H3 yourself
 - Optional, downloaded only if you ask, to hear videos: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the Whisper model by OpenAI and the Silero voice finder (MIT), and [MediaPipe](https://github.com/google-ai-edge/mediapipe) with YAMNet by Google (Apache 2.0)
 
 AI models have their own licences. Check them before commercial use.

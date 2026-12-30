@@ -22,6 +22,8 @@ const changes = require('./changes.js');
 const useApps = require('./use-apps.js');
 const hearing = require('./hearing.js');
 const video = require('./video.js');
+const videoMaker = require('./video-maker.js');
+const musicMaker = require('./music-maker.js');
 
 const PORT = Number(process.env.PORT) || 5161;
 const ARTIFACT_PORT = Number(process.env.ARTIFACT_PORT) || 5162; // a separate address, so artifacts stay apart from this page
@@ -50,6 +52,9 @@ const FILES = {
   '/helpers-view.js': ['helpers-view.js', 'text/javascript; charset=utf-8'],
   '/undo-view.js': ['undo-view.js', 'text/javascript; charset=utf-8'],
   '/video-view.js': ['video-view.js', 'text/javascript; charset=utf-8'],
+  '/page-news.js': ['page-news.js', 'text/javascript; charset=utf-8'],
+  '/make-music.js': ['make-music.js', 'text/javascript; charset=utf-8'],
+  '/make-video.js': ['make-video.js', 'text/javascript; charset=utf-8'],
   '/apps-view.js': ['apps-view.js', 'text/javascript; charset=utf-8'],
   '/changes-view.js': ['changes-view.js', 'text/javascript; charset=utf-8'],
   '/notes-view.js': ['notes-view.js', 'text/javascript; charset=utf-8'],
@@ -498,6 +503,8 @@ async function busyWith(provider) {
 }
 const qwen4 = strata.create({ ollama: OLLAMA, busyWith });
 models3d.useChatModel(qwen4);
+// A 3D model, a video or a song has the graphics card, so a local chat AI must wait.
+const cardTaken = () => models3d.cardTaken() || videoMaker.cardTaken() || musicMaker.cardTaken();
 
 // True while any chat is working or about to. When it cannot be told, count it as busy.
 async function anyBusy() {
@@ -510,7 +517,7 @@ async function anyBusy() {
 }
 const addModel = chatModels.create({
   port: PORT,
-  ollama: OLLAMA, opencode: OPENCODE, readGpu: models3d.readGpu, anyBusy, prepare: qwen4.prepare, unloadStrata: qwen4.unload, cardTaken: models3d.cardTaken,
+  ollama: OLLAMA, opencode: OPENCODE, readGpu: models3d.readGpu, anyBusy, prepare: qwen4.prepare, unloadStrata: qwen4.unload, cardTaken,
   builtIn: () => strata.list().map(({ id, name, pictures, most, spills }) => ({ id, name, most, spills, tools: true, pictures, rating: 'good', menuId: id, mine: false, builtIn: true })),
 });
 
@@ -528,7 +535,7 @@ async function prepareModel(req, res) {
   let provider, model;
   try { ({ provider, model } = JSON.parse(await readBody(req))); } catch {}
   if (provider !== 'strata' && provider !== 'ollama') return sendJson(res, 400, { error: 'Unknown model' });
-  if (models3d.cardTaken()) return sendJson(res, 409, { error: 'The 3D AI is using the graphics card. Wait until it is ready, or press Cancel.' });
+  if (cardTaken()) return sendJson(res, 409, { error: `${videoMaker.cardTaken() ? 'A video is being made on' : musicMaker.cardTaken() ? 'A song is being made on' : 'The 3D AI is using'} the graphics card. Wait until it is ready, or press Cancel.` });
   if (addModel.testing()) return sendJson(res, 409, { error: 'A new model is being tested. Wait about a minute, or cancel it in Add a model.' });
   if (provider === 'ollama') {
     await addModel.wake();
@@ -546,7 +553,7 @@ const reviving = new Set();
 async function revive(chat, dir) {
   const messages = await opencode(`/session/${chat}/message`, dir);
   const { providerID: provider, modelID } = messages.filter(m => m.info.role === 'user').pop()?.info.model || {};
-  if (!revived[provider] || reviving.has(provider) || models3d.cardTaken()) return;
+  if (!revived[provider] || reviving.has(provider) || cardTaken()) return;
   // Something is really wrong when it keeps stopping. Then the user decides.
   revived[provider] = revived[provider].filter(time => Date.now() - time < 10 * 60000);
   if (revived[provider].length >= 3) return;
@@ -659,6 +666,12 @@ async function undoRequest(req, res, url, kind) {
 
 // Full Dive Mode (chat.js) ends when Lufas closes. The page knows by this number that it is still the same run.
 const RUN = require('crypto').randomUUID();
+// Another text when a file of the page was changed. page-news.js then offers to load the page again.
+function pageMark() {
+  const mark = require('crypto').createHash('sha256');
+  for (const [file] of Object.values(FILES)) { try { mark.update(file).update(fs.readFileSync(path.join(__dirname, file))); } catch {} }
+  return mark.digest('hex').slice(0, 16);
+}
 
 // Windows apps (use-apps.js). The page reads what is going on and sends the user's answers.
 async function useAppsRequest(req, res, url) {
@@ -792,6 +805,8 @@ async function tripo3d(req, res, action) {
 async function make3d(req, res) {
   if (req.headers.origin) return sendJson(res, 403, { error: 'Not allowed' });
   if (addModel.testing()) return sendJson(res, 400, { error: 'A new chat model is being tested on the graphics card. Try again in a minute.' });
+  if (videoMaker.active()) return sendJson(res, 400, { error: 'A video is being made on the graphics card. Tell the user to wait until it is ready.' });
+  if (musicMaker.active()) return sendJson(res, 400, { error: 'A song is being made on the graphics card. Tell the user to wait until it is ready.' });
   let body;
   try { body = JSON.parse(await readBody(req, 4096)) || {}; } catch {}
   try { sendJson(res, 200, { job: (await models3d.make(body, readFolders())).job }); } catch (error) { return sendJson(res, 400, { error: error.message }); }
@@ -811,6 +826,43 @@ async function dismiss3d(req, res) {
   try { await readBody(req, 1024); } catch {}
   models3d.dismissJob();
   sendJson(res, 200, await models3d.state());
+}
+
+// The Make video card. Only this page may send it.
+async function makeVideo(req, res, action) {
+  if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  try {
+    const body = JSON.parse(await readBody(req, 40000)) || {};
+    if (action === 'make') {
+      if (addModel.testing()) throw new Error('A new chat model is being tested on the graphics card. Try again in a minute.');
+      if (musicMaker.active()) throw new Error('A song is being made. Wait until it is ready.');
+      videoMaker.make(body, readFolders());
+    }
+    if (action === 'join') return sendJson(res, 200, { ...videoMaker.state(readFolders()), joined: await videoMaker.join(body, readFolders()), joining: false });
+    if (action === 'trim') return sendJson(res, 200, { ...videoMaker.state(readFolders()), trimmed: await videoMaker.trim(body, readFolders()), joining: false });
+    if (action === 'sort') videoMaker.sort(body);
+    if (action === 'folder') videoMaker.setFolder(body.folder);
+    if (action === 'cancel') videoMaker.cancel();
+    if (action === 'dismiss') videoMaker.dismiss();
+    sendJson(res, 200, videoMaker.state(readFolders()));
+  } catch (error) { if (!res.headersSent) sendJson(res, 400, { error: error.message }); }
+}
+
+// The Make music card. Only this page may send it.
+async function makeMusic(req, res, action) {
+  if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  try {
+    const body = JSON.parse(await readBody(req, action === 'song' ? 36 * 1024 * 1024 : 60000)) || {};
+    if (action === 'song') return sendJson(res, 200, { ...musicMaker.state(readFolders()), song: await musicMaker.useSong(body, readFolders()) });
+    if (action === 'make') {
+      if (addModel.testing()) throw new Error('A new chat model is being tested on the graphics card. Try again in a minute.');
+      musicMaker.make(body, readFolders());
+    }
+    if (action === 'get' || action === 'pause') musicMaker.getModel(body, readFolders(), action === 'pause');
+    if (action === 'cancel') musicMaker.cancel();
+    if (action === 'dismiss') musicMaker.dismiss();
+    sendJson(res, 200, musicMaker.state(readFolders()));
+  } catch (error) { if (!res.headersSent) sendJson(res, 400, { error: error.message }); }
 }
 
 // One app: is it running, and what did it say? With POST: start, stop or restart it.
@@ -920,11 +972,23 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && route === '/api/3d/dismiss') return await dismiss3d(req, res);
     const action = /^\/api\/3d\/(key|forget-key|confirm)$/.exec(route);
     if (req.method === 'POST' && action) return await tripo3d(req, res, action[1]);
+    if (req.method === 'GET' && route === '/api/make-video') return sendJson(res, 200, videoMaker.state(readFolders()));
+    const madeVideo = /^\/api\/make-video\/file\/([0-9a-f]{12}\.mp4)$/.exec(route);
+    if (req.method === 'GET' && madeVideo) return sendMedia(req, res, artifacts.mediaFile(madeVideo[1]));
+    const oneClip = /^\/api\/make-video\/clip\/([a-z0-9-]+)$/.exec(route);
+    if (req.method === 'GET' && oneClip) return sendMedia(req, res, videoMaker.clip(oneClip[1]));
+    const videoAction = /^\/api\/make-video\/(make|join|trim|sort|folder|cancel|dismiss)$/.exec(route);
+    if (req.method === 'POST' && videoAction) return await makeVideo(req, res, videoAction[1]);
+    if (req.method === 'GET' && route === '/api/make-music') return sendJson(res, 200, musicMaker.state(readFolders()));
+    const madeSong = /^\/api\/make-music\/file\/([0-9a-f]{12}\.mp3)$/.exec(route);
+    if (req.method === 'GET' && madeSong) return sendMedia(req, res, artifacts.mediaFile(madeSong[1]));
+    const musicAction = /^\/api\/make-music\/(song|make|get|pause|cancel|dismiss)$/.exec(route);
+    if (req.method === 'POST' && musicAction) return await makeMusic(req, res, musicAction[1]);
     if (req.method === 'GET' && route === '/api/video') return sendJson(res, 200, { hearing: hearing.state(), now: video.now() });
     if (req.method === 'POST' && route === '/api/video/look') return await lookAtVideo(req, res);
     if (req.method === 'POST' && route === '/api/video/hearing') return await changeHearing(req, res);
     if (req.method === 'POST' && route === '/api/helper') return await startHelper(req, res);
-    if (req.method === 'GET' && route === '/api/run') return sendJson(res, 200, { run: RUN });
+    if (req.method === 'GET' && route === '/api/run') return sendJson(res, 200, { run: RUN, page: pageMark() });
     if (route === '/api/use-apps' && ['GET', 'POST'].includes(req.method)) return await useAppsRequest(req, res, url);
     if (req.method === 'POST' && route === '/api/use-apps/step') return await useAppsStep(req, res);
     if (route === '/api/changes' && ['GET', 'POST'].includes(req.method)) return await changesRequest(req, res, url);
@@ -943,6 +1007,9 @@ const server = http.createServer(async (req, res) => {
 
 // The desktop window started this program. When the window closes, the graphics card is freed too.
 if (process.send) process.on('disconnect', async () => {
+  musicMaker.cancel();
+  videoMaker.cancel();
+  videoMaker.stop();
   await Promise.race([qwen4.unload(), new Promise(done => setTimeout(done, 20000))]).catch(() => {});
   process.exit();
 });

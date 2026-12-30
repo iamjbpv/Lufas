@@ -451,6 +451,7 @@ let chatModel = { starting: () => false, unload: async () => {} };
 const useChatModel = model => { chatModel = model; };
 // True from the moment a local 3D job starts to clear the graphics card.
 const cardTaken = () => Boolean(job && job.card && ACTIVE.includes(job.status));
+const active = () => Boolean(job && job.where === 'pc' && ACTIVE.includes(job.status));
 
 // Ask Ollama to drop its chat model from the graphics card. Errors are ignored.
 async function unloadOllama() {
@@ -492,18 +493,23 @@ async function waitVram(model) {
     : 'Another program is using the graphics card. Close it and try again. No NVIDIA card found.');
 }
 
+// Waits for the chat and frees the graphics card, for a 3D model or a video. free: how many GB it needs.
+async function clearCard(job, free) {
+  job.step = 'Waiting for the chat to finish';
+  await waitChatIdle(job);
+  if (job.status !== 'waiting') return;
+  job.card = true;
+  job.step = 'Making room on the graphics card';
+  await unloadOllama();
+  await chatModel.unload().catch(() => {});
+  if (job.status !== 'waiting') return;
+  await waitVram({ free });
+}
+
 async function runJob(job, model, pictureFile, replaceId) {
   job.status = 'waiting';
-  job.step = 'Waiting for the chat to finish';
   try {
-    await waitChatIdle(job);
-    if (job.status !== 'waiting') return;
-    job.card = true;
-    job.step = 'Making room on the graphics card';
-    await unloadOllama();
-    await chatModel.unload().catch(() => {});
-    if (job.status !== 'waiting') return;
-    await waitVram(model);
+    await clearCard(job, model.free);
     if (job.status !== 'waiting') return;
     await runEngine(job, model, pictureFile, replaceId);
   } catch (error) {
@@ -717,5 +723,5 @@ function dismissJob() {
 module.exports = {
   DIR, LIST_FILE, readGpu, suggest, state, pick, setRegion,
   startDownload, pause, remove, accept,
-  savePicture, make, cancelJob, dismissJob, confirmJob, useChatModel, cardTaken, saveKey, forgetKey,
+  savePicture, make, cancelJob, dismissJob, confirmJob, useChatModel, clearCard, active, cardTaken, saveKey, forgetKey,
 };

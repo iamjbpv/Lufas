@@ -161,10 +161,10 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 #appMark { flex: none; margin: 0 10px 0 18px; }
 #appMark .ell { fill: var(--logo); }
 #appMark .wing { fill: var(--wing); }
-#newVersion { display: flex; flex: none; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 10px 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-sm); }
-#newVersion p { flex: 1; min-width: 0; margin: 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
-#newVersion b { display: block; font-size: 13px; color: var(--text); }
-#newVersion button { flex: none; }
+:is(#newVersion, #pageNews) { display: flex; flex: none; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 10px 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-sm); }
+:is(#newVersion, #pageNews) p { flex: 1; min-width: 0; margin: 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
+:is(#newVersion, #pageNews) b { display: block; font-size: 13px; color: var(--text); }
+:is(#newVersion, #pageNews) button { flex: none; }
 #mode { display: flex; flex: none; gap: 2px; margin: 10px 12px 12px; padding: 3px; border-radius: 10px; background: var(--hover); }
 #mode button { flex: 1; height: 30px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--dim); font-size: 12.5px; }
 #mode button:hover { color: var(--text); }
@@ -172,6 +172,24 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 
 /* The start screen, in a new chat */
 #startMore { display: none; }
+#chat:is(.story, .song) { overflow-y: auto; }
+#chat.story > :not(#chatHead, #story, #cardVideo) { display: none !important; }
+#chat.song > :not(#chatHead, #song, #cardMusic) { display: none !important; }
+#chat.song > :is(#song, #cardMusic) { flex: none; width: min(720px, 100% - 32px); max-height: none; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+#chat.story > :is(#story, #cardVideo) { flex: none; width: min(720px, 100% - 32px); max-height: none; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+:is(#story, #song) { padding: 20px 0 16px; }
+:is(#story, #song) h1 { margin: 0; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
+:is(#story, #song) h2 { margin: 16px 0 6px; font-size: 13px; color: var(--dim); }
+:is(#story, #song) p { margin: 4px 0 12px; color: var(--dim); }
+:is(#story, #song) ol { margin: 0 0 12px; padding: 0; list-style: none; }
+:is(#story, #song) li { display: flex; align-items: center; gap: 4px; }
+:is(#story, #song) li.over .scene { border-color: var(--accent); border-style: dashed; }
+:is(#story, #song) li[draggable=true] .scene { cursor: grab; }
+:is(#story, #song) .move { flex: none; width: 34px; height: 34px; padding: 0; }
+:is(#story, #song) .scene { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 42px; margin: 4px 0; padding: 8px 12px; text-align: left; }
+:is(#story, #song) .scene span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 400; }
+:is(#story, #song) .scene small { flex: none; color: var(--dim); }
+:is(#story, #song) .scene[aria-current] { border-color: var(--accent); }
 #rightShow { display: none; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--dim); }
 #rightShow:hover { background: var(--hover); color: var(--text); }
 .solo:has(.start) #rightShow { display: grid; place-items: center; }
@@ -184,7 +202,7 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 .welcome.start { max-width: none; margin: 0; }
 .start svg { display: block; margin: 0 auto 18px; border-radius: 50%; background: #8f0f28; }
 .start h1 { color: var(--text); font-size: clamp(24px, 3.4vw, 33px); line-height: 1.2; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
-#chat:has(.start) > :is(#requests, #status, #chatError, #card3d, #under, #composer, #videoNote, #onlineNote, #startMore) { width: min(720px, 100% - 32px); margin-left: auto; margin-right: auto; }
+#chat:has(.start) > :is(#requests, #status, #chatError, #card3d, #cardVideo, #cardMusic, #under, #composer, #videoNote, #onlineNote, #startMore) { width: min(720px, 100% - 32px); margin-left: auto; margin-right: auto; }
 #chat:has(.start) > :is(#under, #videoNote, #onlineNote) { order: 1; }
 #chat:has(.start) > #startMore { order: 2; display: flex; flex-direction: column; gap: 32px; padding: 20px 0 40px; }
 #chat:has(.start) .menu { top: calc(100% + 6px); bottom: auto; max-height: 38vh; } /* there is more room below */
