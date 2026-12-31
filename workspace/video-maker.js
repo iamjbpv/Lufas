@@ -9,6 +9,7 @@ const path = require('path');
 const artifacts = require('./artifacts.js');
 const models3d = require('./models3d.js');
 const files = require('./model-files.js');
+const references = require('./references.js');
 
 const COMFY = (process.env.VIDEO_COMFY_URL || 'http://127.0.0.1:8188').replace(/\/$/, '');
 const SETTINGS_FILE = path.join(models3d.DIR, 'video-maker.json');
@@ -106,7 +107,7 @@ function state(folders) {
     comfy, models: Object.entries(allModels(comfy)).map(([id, { name }]) => ({ id, name })), clips: true, trims: true, joining, seconds: SECONDS, languages: LANGUAGES, voice: Boolean(comfy && voiceFile(comfy)) && has(comfy, VOICE.turbo),
     missing: comfy ? Object.values(FILES).filter(file => !has(comfy, file)) : [],
     sound: Boolean(comfy) && Object.values(SOUND).every(file => has(comfy, file)),
-    job: job && { id: job.id, name: job.name, from: job.from, prompt: job.prompt, seconds: job.seconds, status: job.status, step: job.step, part: job.part, started: job.started, ended: job.ended, error: job.error, artifact: job.artifact, media: job.media, silent: job.silent },
+    job: job && { id: job.id, name: job.name, from: job.from, prompt: job.prompt, asked: job.asked, seconds: job.seconds, status: job.status, step: job.step, part: job.part, started: job.started, ended: job.ended, error: job.error, artifact: job.artifact, media: job.media, silent: job.silent },
   };
 }
 
@@ -294,9 +295,9 @@ function fullPrompt({ prompt, lines, language, thoughts, music, from }) {
 
 // own: the file with which the video AI makes the sound too. sound: the other program does.
 function steps(mine, { own, sound }) {
-  const { id, prompt, seconds, shape } = mine;
+  const { id, seconds, shape } = mine, prompt = references.addTo(mine.prompt, mine.asked.refs);
   const [width, height] = SHAPES[shape], length = pictureCount(seconds), fast = mine.ai.steps === 8, ai = [fast ? '2' : '1', 0], seed = crypto.randomInt(2 ** 31), name = file => file.split('/').pop();
-  const words = fullPrompt(mine);
+  const words = fullPrompt({ ...mine, prompt });
   const node = (class_type, inputs) => ({ class_type, inputs });
   return {
     1: node('UNETLoader', { unet_name: mine.ai.file || name(FILES.model), weight_dtype: 'default' }),
@@ -395,7 +396,7 @@ async function keep(mine, file) {
   fs.writeFileSync(at, Buffer.from(await res.arrayBuffer()));
   try {
     // The library makes its own copy.
-    const made = artifacts.create(`Video: ${mine.name}`, page(at, mine.prompt), { made: { ...(mine.from && { from: mine.from }) } });
+    const made = artifacts.create(`Video: ${mine.name}`, page(at, mine.prompt), { made: { ...(mine.from && { from: mine.from }), asked: { ...mine.asked, shape: mine.shape } } });
     mine.media = /media:([0-9a-f]{12}\.mp4)/.exec(artifacts.readHtml(made.id, made.version))?.[1] || null;
     mine.artifact = { id: made.id, version: made.version };
   } finally { fs.rmSync(at, { force: true }); }
@@ -450,7 +451,7 @@ async function drop(mine) {
 const active = () => Boolean(job && (ACTIVE.includes(job.status) || job.card));
 const cardTaken = () => Boolean(job?.card);
 
-function make({ model = 'fast', name, prompt, seconds, shape, speech, language = 'English', thoughts, music, from } = {}, folders = []) {
+function make({ model = 'fast', name, prompt, seconds, shape, speech, language = 'English', thoughts, music, from, refs } = {}, folders = []) {
   if (active()) throw new Error('Another video is still being made. Wait until it is ready, or press Cancel.');
   if (models3d.active()) throw new Error('A 3D model is being made. Wait until it is ready.');
   prompt = String(prompt || '').trim();
@@ -460,7 +461,8 @@ function make({ model = 'fast', name, prompt, seconds, shape, speech, language =
   if (!SECONDS.includes(seconds) || !Object.hasOwn(SHAPES, shape)) throw new Error('Choose a length and a shape.');
   if (!LANGUAGES.includes(language)) throw new Error('Choose a language from the list.');
   const lines = readLines(speech), said = lines.map(line => line.words).join(' ');
-  music = String(music || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+  const used = references.use(refs), ownMusic = String(music || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+  music = [ownMusic, references.beats(used)].filter(Boolean).join(', ').slice(0, 600);
   const own = Boolean(lines.length || music);
   // Chinese and Japanese have no spaces, so their signs are counted.
   const count = /Chinese|Japanese/.test(language) ? said.replace(/\s/g, '').length / 1.6 : said.split(/\s+/).filter(Boolean).length, needs = Math.ceil(count / WORDS_A_SECOND);
@@ -473,7 +475,8 @@ function make({ model = 'fast', name, prompt, seconds, shape, speech, language =
   if (own && !voice) throw new Error('The files for speech and music are missing in the video program.');
   // Many descriptions start with the same words about the style, so what is said tells the videos apart better.
   name = (String(name || '').trim() || lines[0]?.words || prompt).replace(/\s+/g, ' ').slice(0, 60);
-  job = { ai, name, from: from || null, picture: '', lines, language, thoughts: thoughts === true, music, id: crypto.randomBytes(4).toString('hex'), prompt, seconds, shape, status: 'waiting', step: 'Starting', part: null, started: Date.now(), ended: 0, error: null, artifact: null, media: null, silent: !own && !sound, order: '', card: false };
+  const asked = { prompt, speech: String(speech || '').trim().slice(0, 3000), music: ownMusic, language, thoughts: thoughts === true, seconds, shape, model, modelName: ai.name, refs: used };
+  job = { ai, asked, name, from: from || null, picture: '', lines, language, thoughts: thoughts === true, music, id: crypto.randomBytes(4).toString('hex'), prompt, seconds, shape, status: 'waiting', step: 'Starting', part: null, started: Date.now(), ended: 0, error: null, artifact: null, media: null, silent: !own && !sound, order: '', card: false };
   run(job, dir, { own: own && voiceFile(dir), sound });
 }
 

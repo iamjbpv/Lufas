@@ -9,6 +9,7 @@ const artifacts = require('./artifacts.js');
 const models3d = require('./models3d.js');
 const videoMaker = require('./video-maker.js');
 const files = require('./model-files.js');
+const references = require('./references.js');
 const { findComfy, pythonOf, has, comfy, startProgram, stopProgram, waitForFile, drop, release, COMFY } = videoMaker.program;
 
 const MODEL = 'checkpoints/ace_step_1.5_turbo_aio.safetensors';
@@ -49,7 +50,7 @@ function state(folders) {
   const dir = findComfy(folders);
   return {
     comfy: dir, models: Object.entries(allModels(dir)).map(([id, { name, get }]) => ({ id, name, get: dir && get ? files.state(dir, get) : null })), missing: dir && !has(dir, MODEL) ? [MODEL] : [], seconds: SECONDS, languages: Object.keys(LANGUAGES),
-    job: job && { id: job.id, name: job.name, status: job.status, step: job.step, started: job.started, ended: job.ended, error: job.error, artifact: job.artifact, media: job.media },
+    job: job && { id: job.id, name: job.name, asked: job.asked, status: job.status, step: job.step, started: job.started, ended: job.ended, error: job.error, artifact: job.artifact, media: job.media },
   };
 }
 
@@ -90,7 +91,7 @@ const listen = (dir, file, ...more) => new Promise((done, fail) => {
 function steps(mine) {
   const { cfg, steps: count, file } = mine.ai, { style, lyrics, seconds, language, bpm, key, start, seed } = mine, words = lyrics || '[Instrumental]';
   const node = (class_type, inputs) => ({ class_type, inputs });
-  const about = { tags: style, lyrics: words, seed, bpm, duration: seconds, language, keyscale: key, clip: ['1', 1] };
+  const about = { tags: [style, mine.beats].filter(Boolean).join(', '), lyrics: words, seed, bpm, duration: seconds, language, keyscale: key, clip: ['1', 1] };
   return {
     1: node('CheckpointLoaderSimple', { ckpt_name: path.basename(MODEL) }),
     ...(file && { 10: node('UNETLoader', { unet_name: path.basename(file), weight_dtype: 'default' }) }),
@@ -126,7 +127,7 @@ const safe = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/
 const page = (mine, file) => `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Song</title>
 <style>body{margin:0;min-height:100vh;box-sizing:border-box;padding:32px 24px;background:#141414;color:#ddd;font:16px/1.6 system-ui,sans-serif}main{max-width:60ch;margin:0 auto}h1{margin:0 0 16px;font-size:24px;line-height:1.3}audio{width:100%}p{color:#aaa}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}</style></head>
-<body><main><h1>${safe(mine.name)}</h1><audio src="${file.replace(/\\/g, '/')}" controls></audio><p>${safe(mine.style)}</p><pre>${safe(mine.lyrics)}</pre></main></body></html>`;
+<body><main><h1>${safe(mine.name)}</h1><audio src="${file.replace(/\\/g, '/')}" controls></audio><p>${safe(mine.style || mine.beats)}</p><pre>${safe(mine.lyrics)}</pre></main></body></html>`;
 
 async function fetchSong(file) {
   const query = new URLSearchParams({ filename: file.filename, subfolder: file.subfolder || '', type: file.type || 'output' });
@@ -144,7 +145,7 @@ async function withFile(mine, sound, work) {
 const gapAfter = (mine, dir, sound) => withFile(mine, sound, at => listen(dir, at, 'gap', String(mine.keep)).then(heard => heard.gap, () => 0));
 // The library makes its own copy.
 const keepSong = (mine, sound) => withFile(mine, sound, at => {
-  const made = artifacts.create(`Song: ${mine.name}`, page(mine, at));
+  const made = artifacts.create(`Song: ${mine.name}`, page(mine, at), { made: { asked: mine.asked } });
   mine.media = /media:([0-9a-f]{12}\.mp3)/.exec(artifacts.readHtml(made.id, made.version))?.[1] || null;
   mine.artifact = { id: made.id, version: made.version };
 });
@@ -190,13 +191,14 @@ async function run(mine, dir) {
   }
 }
 
-function make({ model = 'turbo', name, style, lyrics, language = 'Filipino', seconds, speed = 'medium', mood = 'bright', start, keep } = {}, folders = []) {
+function make({ model = 'turbo', name, style, lyrics, language = 'Filipino', seconds, speed = 'medium', mood = 'bright', start, keep, refs } = {}, folders = []) {
   if (active()) throw new Error('Another song is still being made. Wait until it is ready, or press Cancel.');
   if (videoMaker.active()) throw new Error('A video is being made. Wait until it is ready.');
   if (models3d.active()) throw new Error('A 3D model is being made. Wait until it is ready.');
   style = String(style || '').trim().replace(/\s+/g, ' ');
   lyrics = String(lyrics || '').trim();
-  if (!style) throw new Error('Describe the style of the song first.');
+  const used = references.use(refs).filter(ref => ref.type === 'beat'), beats = references.beats(used);
+  if (!style && !beats) throw new Error('Describe the style of the song first.');
   if (style.length > 1000 || lyrics.length > 6000) throw new Error('This text is too long.');
   if (!SECONDS.includes(seconds)) throw new Error('Choose a length.');
   if (!Object.hasOwn(LANGUAGES, language) || !Object.hasOwn(SPEEDS, speed) || !Object.hasOwn(MOODS, mood)) throw new Error('Choose from the lists.');
@@ -212,9 +214,9 @@ function make({ model = 'turbo', name, style, lyrics, language = 'Filipino', sec
   if (missing.length) throw new Error(`The file of the music AI is missing: ${missing[0]}`);
   if (!ai) throw new Error('Choose an AI model from the list.');
   if (ai.file && !has(dir, ai.file)) throw new Error('This AI model is not on this PC yet. Press Download, or choose another one.');
-  name = (String(name || '').trim() || (from ? `${from.name}, full version` : style)).replace(/\s+/g, ' ').slice(0, 60);
+  name = (String(name || '').trim() || (from ? `${from.name}, full version` : style || used[0].name)).replace(/\s+/g, ' ').slice(0, 60);
   job = {
-    what: 'song', ai, id: crypto.randomBytes(4).toString('hex'), name, style, lyrics, language: LANGUAGES[language], seconds, start: from, keep,
+    what: 'song', ai, beats, asked: { style, lyrics, language, seconds, speed, mood, model, modelName: ai.name, refs: used, ...(from && { start: from.name, keep }) }, id: crypto.randomBytes(4).toString('hex'), name, style, lyrics, language: LANGUAGES[language], seconds, start: from, keep,
     bpm: from ? Math.min(300, Math.max(10, from.bpm)) : SPEEDS[speed], key: from && KEY.test(from.key) ? from.key : MOODS[mood], seed: crypto.randomInt(2 ** 31),
     status: 'waiting', step: 'Starting', started: Date.now(), ended: 0, error: null, artifact: null, media: null,
   };

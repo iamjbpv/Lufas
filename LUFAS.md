@@ -131,6 +131,10 @@ The AI also gets to see every screenshot it takes (`workspace/browser-tools.js`)
 
 **Making music** (`workspace/music-maker.js`, card in `workspace/make-music.js`): the Make music button, + or `/music` makes a song of 30 seconds to 4 minutes from a style and words, with ACE-Step 1.5 (`ace_step_1.5_turbo_aio.safetensors`) in the same ComfyUI. It can also go on from a song that the user has: `music-listen.py` finds the speed, the key and the last beat, and `workspace/comfy-nodes/lufas_music.py` gives the start to the song planner as if it had written it. The real start is put back at the end. When the new part begins with a long silence, Lufas makes it again, at most 3 times. ComfyUI gets that folder with `--extra-model-paths-config`, so nothing in Kazoku changes. A song under Music opens on its own page in the middle, with its player on the right. Both Make video and Make music have an "AI model" list (`MODELS` in `video-maker.js` and `music-maker.js`); a music model that is not here yet has a Download button (`workspace/model-files.js`: 8 connections, Pause and Continue, checksum). Other ACE-Step 1.5 files, and H3 files with "fl2va" in the name, show up in the list by themselves when they are put in the `diffusion_models` folder of ComfyUI.
 
+**What the user asked for** is saved with every video and song (`made.asked`) and shown on its page, with Copy and Use again (`workspace/references-view.js`). Older ones only have their words.
+
+**References** (`workspace/references.js`) are characters, places, picture styles and beats that the user saves once and picks for a video or song. The AI gets only their words, added before the description or to the music. The picture is for the user. They are kept in `references/`.
+
 When a file of the page changes while a window is open, `page-news.js` shows "Lufas was changed" with a Reload button (`page` in `/api/run`). It never reloads by itself, and keeps a message that was not sent yet.
 
 - Kazoku's own page is not used: it calls a placeholder clip "completed", deletes finished videos after an hour and cannot cancel.

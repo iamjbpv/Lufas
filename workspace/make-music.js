@@ -3,7 +3,7 @@
 'use strict';
 
 const makeMusic = { state: null, open: false, error: '', drawn: '', draft: null, song: null, reading: false, timer: 0 };
-const NEW_SONG = { model: 'turbo', style: '', lyrics: '', name: '', seconds: 180, language: 'Filipino', speed: 'medium', mood: 'bright', keep: 0 };
+const NEW_SONG = { model: 'turbo', style: '', lyrics: '', name: '', seconds: 180, language: 'Filipino', speed: 'medium', mood: 'bright', keep: 0, refs: [] };
 const SHOWN_SONGS = 5;
 
 const musicJob = () => makeMusic.state?.job;
@@ -126,6 +126,7 @@ function musicForm() {
         el('div', { className: 'point' }, el('label', {}, 'Go on after', keep, 'seconds'))]
         : text3d('Lufas keeps it as the beginning and makes the rest. Use a song that you may change.')),
     el('h4', { textContent: 'Style' }), area('style', 'Style of the song', 2, 'Proud Filipino anthem, driving drums, strong singer, crowd in the chorus', 'musicStyle'),
+    ...refPicker(draft, ['beat'], ref => { Object.assign(draft, { speed: ref.speed, mood: ref.mood }); redrawMusic(); }),
     el('h4', { textContent: song ? 'Words for the new part (empty: no singing)' : 'Words (empty: no singing)' }), area('lyrics', 'Words of the song', 7, '[Verse]\nFirst lines…\n\n[Chorus]\nThe part that comes back…'),
     el('div', { className: 'videoChoices' }, choice('Length', 'seconds', state.seconds.map(s => [s, songLength(s)])), choice('Language', 'language', state.languages.map(l => [l, l])),
       ...(song ? [] : [choice('Speed', 'speed', [['slow', 'Slow'], ['medium', 'Medium'], ['fast', 'Fast']]), choice('Mood', 'mood', [['bright', 'Bright'], ['serious', 'Sad or serious']])]), el('label', {}, 'Name', name)),
@@ -235,6 +236,7 @@ function drawSong() {
   };
   $('song').replaceChildren(el('h1', { textContent: song ? songName(song) : 'This song is no longer saved' }),
     ...(song ? [el('p', { textContent: 'Press play on the right to hear it. Its words are there too.' })] : []),
+    ...(song ? askedPanel('song', readAsked(songId), songId) : []),
     ...(songs.length ? [el('h2', { textContent: 'Your songs' }), el('ol', {}, ...songs.map(row))] : []),
     ...(makeMusic.state?.comfy ? [el('button', { type: 'button', textContent: 'Make another song', onclick: () => openMakeMusic() })] : []));
 }

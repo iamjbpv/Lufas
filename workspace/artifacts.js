@@ -22,7 +22,9 @@ function readMeta(id) {
 function list() {
   let names = [];
   try { names = fs.readdirSync(ROOT); } catch {}
-  return names.map(readMeta).filter(Boolean).sort((a, b) => b.updated - a.updated);
+  // What was asked for can be long, so it is read apart (references.js).
+  const brief = meta => (meta.made?.asked ? { ...meta, made: { ...meta.made, asked: undefined } } : meta);
+  return names.map(readMeta).filter(Boolean).map(brief).sort((a, b) => b.updated - a.updated);
 }
 
 function readHtml(id, version) {

@@ -24,6 +24,7 @@ const hearing = require('./hearing.js');
 const video = require('./video.js');
 const videoMaker = require('./video-maker.js');
 const musicMaker = require('./music-maker.js');
+const references = require('./references.js');
 
 const PORT = Number(process.env.PORT) || 5161;
 const ARTIFACT_PORT = Number(process.env.ARTIFACT_PORT) || 5162; // a separate address, so artifacts stay apart from this page
@@ -53,6 +54,7 @@ const FILES = {
   '/undo-view.js': ['undo-view.js', 'text/javascript; charset=utf-8'],
   '/video-view.js': ['video-view.js', 'text/javascript; charset=utf-8'],
   '/page-news.js': ['page-news.js', 'text/javascript; charset=utf-8'],
+  '/references-view.js': ['references-view.js', 'text/javascript; charset=utf-8'],
   '/make-music.js': ['make-music.js', 'text/javascript; charset=utf-8'],
   '/make-video.js': ['make-video.js', 'text/javascript; charset=utf-8'],
   '/apps-view.js': ['apps-view.js', 'text/javascript; charset=utf-8'],
@@ -848,6 +850,15 @@ async function makeVideo(req, res, action) {
   } catch (error) { if (!res.headersSent) sendJson(res, 400, { error: error.message }); }
 }
 
+// The user's references. Only this page may change them.
+async function changeReferences(req, res, action) {
+  if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
+  try {
+    const body = JSON.parse(await readBody(req, 700000)) || {}, id = references[action](body);
+    sendJson(res, 200, { references: references.list(), id });
+  } catch (error) { if (!res.headersSent) sendJson(res, 400, { error: error.message }); }
+}
+
 // The Make music card. Only this page may send it.
 async function makeMusic(req, res, action) {
   if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
@@ -979,6 +990,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && oneClip) return sendMedia(req, res, videoMaker.clip(oneClip[1]));
     const videoAction = /^\/api\/make-video\/(make|join|trim|sort|folder|cancel|dismiss)$/.exec(route);
     if (req.method === 'POST' && videoAction) return await makeVideo(req, res, videoAction[1]);
+    if (req.method === 'GET' && route === '/api/references') return sendJson(res, 200, { references: references.list() });
+    const refPicture = /^\/api\/references\/picture\/([0-9a-f]{8})$/.exec(route), refFile = refPicture && references.pictureFile(refPicture[1]);
+    if (req.method === 'GET' && refPicture) return sendMedia(req, res, refFile ? { file: refFile, type: 'image/jpeg' } : null);
+    const refAction = /^\/api\/references\/(save|remove)$/.exec(route);
+    if (req.method === 'POST' && refAction) return await changeReferences(req, res, refAction[1]);
+    const askedFor = /^\/api\/asked\/([a-z0-9-]+)$/.exec(route);
+    if (req.method === 'GET' && askedFor) return sendJson(res, 200, { asked: references.asked(askedFor[1]) });
     if (req.method === 'GET' && route === '/api/make-music') return sendJson(res, 200, musicMaker.state(readFolders()));
     const madeSong = /^\/api\/make-music\/file\/([0-9a-f]{12}\.mp3)$/.exec(route);
     if (req.method === 'GET' && madeSong) return sendMedia(req, res, artifacts.mediaFile(madeSong[1]));

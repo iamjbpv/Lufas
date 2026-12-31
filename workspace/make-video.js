@@ -4,7 +4,7 @@
 const makeVideo = { state: null, open: false, from: '', join: null, trim: null, error: '', drawn: '', draft: null, timer: 0 };
 const VIDEO_SHAPES = [['wide', 'Wide (16:9)'], ['tall', 'Tall (9:16)'], ['square', 'Square']];
 
-const NEW_VIDEO = { model: 'fast', seconds: 5, shape: 'wide', language: 'English', manner: 'aloud', name: '', prompt: '', speech: '', music: '' };
+const NEW_VIDEO = { model: 'fast', seconds: 5, shape: 'wide', language: 'English', manner: 'aloud', name: '', prompt: '', speech: '', music: '', refs: [] };
 
 const videoJob = () => makeVideo.state?.job;
 const videoWorking = () => ['waiting', 'making'].includes(videoJob()?.status);
@@ -64,7 +64,7 @@ function videoForm() {
   const start = button3d('Make video', async () => {
     start.disabled = true;
     const { model, prompt: words, seconds, shape, language, manner } = draft;
-    if (await postVideo('make', { ...(from && { from }), ...(state.models && { model }), name: draft.name, prompt: words, seconds, shape, language, thoughts: manner === 'thoughts', speech: draft.speech, music: draft.music })) {
+    if (await postVideo('make', { ...(from && { from }), ...(state.models && { model }), name: draft.name, prompt: words, seconds, shape, language, thoughts: manner === 'thoughts', speech: draft.speech, music: draft.music, ...(refs.ready && { refs: draft.refs }) })) {
       if ($('prompt').value.trim() === words?.trim()) { $('prompt').value = ''; fitPrompt(); }
       makeVideo.sent = { ...draft }; // for Try again
       Object.assign(draft, { name: '', prompt: '', speech: '' }); // the next video is another one
@@ -75,6 +75,7 @@ function videoForm() {
   }, true);
   return card3d(from ? 'What happens next?' : 'Make a video', [...(from ? text3d(`Starts with the last picture of "${videoName(from)}", so the people and the place stay the same.`) : []),
     ...(state.models ? [el('div', { className: 'videoChoices' }, choice('AI model', 'model', state.models.map(m => [m.id, m.name])))] : []), prompt,
+    ...refPicker(draft, ['character', 'place', 'style', ...(state.voice ? ['beat'] : [])]),
     el('div', { className: 'videoChoices' }, choice('Length', 'seconds', state.seconds.map(s => [s, `${s} seconds`])), ...(from ? [] : [choice('Shape', 'shape', VIDEO_SHAPES)]), el('label', {}, 'Name', name)),
     ...(state.voice ? [
       el('h4', { textContent: 'Spoken words (optional)' }), speech,
@@ -164,7 +165,7 @@ function videoSetup() {
 function videoJobCard(job) {
   if (job.status === 'failed') {
     return card3d('The video could not be made', text3d(job.error), [button3d('Close', () => postVideo('dismiss')),
-      button3d('Try again', async () => { if (await postVideo('dismiss')) { makeVideo.draft = { ...makeVideo.draft, ...makeVideo.sent, prompt: job.prompt }; openMakeVideo(job.prompt, storyId || job.from || ''); } }, true)]);
+      button3d('Try again', async () => { if (await postVideo('dismiss')) { const again = job.asked ? { ...videoDraft(job.asked), name: job.name } : { ...makeVideo.draft, ...makeVideo.sent, prompt: job.prompt }; makeVideo.draft = again; openMakeVideo(again.prompt, (storyId !== MAKING && storyId) || job.from || ''); } }, true)]);
   }
   if (job.status === 'done') {
     const video = el('video', { src: `/api/make-video/file/${job.media}`, controls: true, loop: true, preload: 'auto' });
@@ -182,8 +183,12 @@ function videoJobCard(job) {
 function drawMakeVideo() {
   const { state } = makeVideo, job = videoJob();
   if (!state) return;
+  if (storyId === MAKING) {
+    if (job?.status === 'done') return showFinished(job.artifact.id);
+    if (!job || job.status === 'cancelled') return closeStory();
+  }
   // A story always has the box for its next scene.
-  if (storyId && state.comfy && state.clips && !makeVideo.open) {
+  if (storyId && storyId !== MAKING && state.comfy && state.clips && !makeVideo.open) {
     makeVideo.open = true;
     if (makeVideo.from !== storyId) makeVideo.draft = { ...makeVideo.draft, prompt: '', speech: '', name: '' };
     makeVideo.from = storyId;
@@ -223,6 +228,7 @@ const videoName = id => ((artifactData || []).find(a => a.id === id)?.title || '
 
 let storyId = ''; // the scene that is open, or '' when the middle shows a chat
 let drawnStory = '';
+const MAKING = 'video-job'; // storyId while the middle shows the video that is being made
 
 function rootOf(id) {
   const been = new Set();
@@ -233,6 +239,8 @@ function rootOf(id) {
     at = before;
   }
 }
+// The story that the video in progress goes on from, or ''.
+const workingStory = () => (videoWorking() && videoJob().from && madeVideos().some(a => a.id === videoJob().from) ? rootOf(videoJob().from) : '');
 const isFilm = a => Boolean(a.made?.parts);
 // Newest story first. Its scenes are in the user's order, and new ones come last.
 function stories() {
@@ -268,8 +276,25 @@ async function openMadeVideo(id) {
   Object.assign(makeVideo, { open: false, join: null, trim: null, error: '', drawn: '' });
   drawStory();
   drawMakeVideo();
+  carryRefs(id);
   markCurrent();
   await openArtifact(id);
+}
+// The video that is being made has its own page. When it is ready, the page becomes the video.
+function openVideoJob() {
+  closeSong();
+  if (chat.id) { localStorage.session = ''; switchChat(chat.dir, ''); }
+  storyId = MAKING;
+  Object.assign(makeVideo, { open: false, join: null, trim: null, error: '', drawn: '' });
+  drawStory();
+  drawMakeVideo();
+  markCurrent();
+  $('chat').scrollTop = 0;
+}
+async function showFinished(id) {
+  storyId = id;
+  await refreshArtifacts();
+  if (storyId === id) await openMadeVideo(id); // unless the user went somewhere else meanwhile
 }
 function closeStory() {
   if (!storyId) return;
@@ -284,11 +309,29 @@ function newVideo() {
   openMakeVideo('');
 }
 
+function drawVideoJob() {
+  const job = videoJob();
+  if (!job) return;
+  const key = JSON.stringify([MAKING, job.id, job.status]);
+  if (key === drawnStory) return;
+  drawnStory = key;
+  $('story').replaceChildren(el('h1', { textContent: job.name }),
+    el('p', { textContent: videoWorking() ? `This video of ${job.seconds} seconds is being made. It opens here when it is ready. You can go on with something else meanwhile.` : 'This video was not made.' }),
+    ...(job.from ? [el('button', { type: 'button', textContent: `Open the clip before it: ${videoName(job.from)}`, onclick: () => openMadeVideo(job.from) })] : []),
+    el('div', { className: 'described' }, ...askedPanel('video', job.asked || { prompt: job.prompt, old: true })));
+}
+
 function drawStory() {
+  if (storyId === MAKING) {
+    $('chat').classList.add('story');
+    $('story').hidden = false;
+    return drawVideoJob();
+  }
   const story = storyId && stories().find(s => s.root === rootOf(storyId));
   $('chat').classList.toggle('story', Boolean(storyId));
   $('story').hidden = !storyId;
-  const key = JSON.stringify([storyId, story, Boolean(makeVideo.state?.comfy), Math.floor(Date.now() / 60000)]);
+  const next = story && workingStory() === story.root ? videoJob() : null;
+  const key = JSON.stringify([storyId, story, next?.id, Boolean(makeVideo.state?.comfy), Math.floor(Date.now() / 60000)]);
   if (key === drawnStory) return;
   drawnStory = key;
   if (!story) return $('story').replaceChildren(...(storyId ? [el('p', { textContent: 'This video is no longer saved.' })] : []));
@@ -315,8 +358,10 @@ function drawStory() {
   };
   $('story').replaceChildren(el('h1', { textContent: videoName(root) }),
     el('p', { textContent: scenes.length === 1 ? 'One scene so far. Add the next one below.' : `${scenes.length} scenes. Click one to watch it on the right. Drag them, or use the arrows, to change the order.` }),
-    el('ol', {}, ...scenes.map(scene)),
+    el('ol', {}, ...scenes.map(scene), ...(next ? [el('li', {}, el('button', { type: 'button', className: 'scene making', title: 'Show the progress', onclick: () => $('cardVideo').scrollIntoView({ block: 'nearest' }) },
+      el('b', { textContent: String(scenes.length + 1) }), el('span', { textContent: next.name }), el('small', { textContent: 'Working' })))] : [])),
     ...(films.length ? [el('h2', { textContent: 'Joined videos' }), el('ol', {}, ...films.map(a => row(a, '▶')))] : []),
+    ...askedPanel('video', readAsked(storyId), storyId),
     ...(makeVideo.state?.comfy ? [el('button', { type: 'button', textContent: 'Trim this clip', onclick: () => withVideoCard(() => openTrim(storyId)) }), ' '] : []),
     ...(makeVideo.state?.comfy && scenes.length > 1 ? [el('button', { type: 'button', textContent: 'Join clips into one video', onclick: () => withVideoCard(() => openJoin(root)) })] : []));
 }
@@ -360,7 +405,8 @@ $('videoTrim').onclick = async () => { const id = artifactId; await openMadeVide
 const videoListKey = () => JSON.stringify([madeVideos().map(a => [a.id, a.title]), videoWorking() && videoJob().id, storyId, Boolean(makeVideo.state?.comfy)]);
 
 function videoNodes() {
-  const all = stories(), job = videoWorking() ? videoJob() : null;
+  const all = stories(), working = workingStory(), inStory = all.slice(0, SHOWN_VIDEOS).some(s => s.root === working);
+  const job = videoWorking() && !inStory ? videoJob() : null; // a next scene shows in the row of its story
   if (!all.length && !job) return [];
   const add = el('button', { textContent: '+', title: 'Make a video', ariaLabel: 'Make a video', onclick: newVideo });
   const row = (id, name, when, onclick, busy) => {
@@ -369,8 +415,8 @@ function videoNodes() {
     return el('div', { className: 'sessionRow video' }, button);
   };
   return [el('div', { className: 'folder' }, el('h2', { textContent: 'Videos' }), ...(makeVideo.state?.comfy ? [add] : [])),
-    ...(job ? [row('video-job', job.name || 'New video', 'Working', () => (job.from ? openMadeVideo(job.from) : $('cardVideo').scrollIntoView({ block: 'nearest' })), true)] : []),
-    ...all.slice(0, SHOWN_VIDEOS).map(({ root, scenes, latest }) => row(root, videoName(root), scenes.length > 1 ? `${scenes.length} scenes` : timeAgo(latest.updated).replace(/^just /, '').replace(/ ago$/, ''), () => openMadeVideo((scenes.at(-1) || latest).id))), // not the joined video: the next scene goes on from here
+    ...(job ? [row('video-job', job.name || 'New video', 'Working', openVideoJob, true)] : []),
+    ...all.slice(0, SHOWN_VIDEOS).map(({ root, scenes, latest }) => row(root, videoName(root), root === working ? 'Working' : scenes.length > 1 ? `${scenes.length} scenes` : timeAgo(latest.updated).replace(/^just /, '').replace(/ ago$/, ''), () => openMadeVideo((scenes.at(-1) || latest).id), root === working)), // not the joined video: the next scene goes on from here
     ...(all.length > SHOWN_VIDEOS ? [el('button', { className: 'session allVideos', textContent: 'All videos', onclick: () => openFinder('library', 'video') })] : [])];
 }
 

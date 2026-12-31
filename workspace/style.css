@@ -179,6 +179,9 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 #chat.story > :is(#story, #cardVideo) { flex: none; width: min(720px, 100% - 32px); max-height: none; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 :is(#story, #song) { padding: 20px 0 16px; }
 :is(#story, #song) h1 { margin: 0; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
+#story .described { white-space: pre-wrap; }
+#chat.story:has(.described) > #cardVideo { order: 1; margin-top: 20px; }
+#chat.story:has(.described) > #story { order: 2; }
 :is(#story, #song) h2 { margin: 16px 0 6px; font-size: 13px; color: var(--dim); }
 :is(#story, #song) p { margin: 4px 0 12px; color: var(--dim); }
 :is(#story, #song) ol { margin: 0 0 12px; padding: 0; list-style: none; }
@@ -189,6 +192,7 @@ details.step img { display: block; max-width: 100%; border: 1px solid var(--line
 :is(#story, #song) .scene { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 42px; margin: 4px 0; padding: 8px 12px; text-align: left; }
 :is(#story, #song) .scene span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 400; }
 :is(#story, #song) .scene small { flex: none; color: var(--dim); }
+#story .making small { color: var(--accent); font-weight: 600; }
 :is(#story, #song) .scene[aria-current] { border-color: var(--accent); }
 #rightShow { display: none; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--dim); }
 #rightShow:hover { background: var(--hover); color: var(--text); }

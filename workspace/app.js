@@ -57,11 +57,11 @@ function sessionNode(dir, s) {
 function drawSessions(folders) {
   setFolders(folders.map(f => f.dir));
   sessionData = folders;
-  const key = JSON.stringify(folders) + (localStorage.pins || '') + videoListKey() + musicListKey() + Math.floor(Date.now() / 60000);
+  const key = JSON.stringify(folders) + (localStorage.pins || '') + videoListKey() + musicListKey() + refListKey() + Math.floor(Date.now() / 60000);
   if (key === lastList) return;
   lastList = key;
   const focused = document.activeElement?.dataset.id;
-  $('list').replaceChildren(...pinnedNodes(folders), ...videoNodes(), ...musicNodes(), ...folders.flatMap(f => {
+  $('list').replaceChildren(...pinnedNodes(folders), ...videoNodes(), ...musicNodes(), ...refNodes(), ...folders.flatMap(f => {
     const add = el('button', { textContent: '+', title: `New chat in ${f.dir}`, ariaLabel: `New chat in ${folderName(f.dir)}`, onclick: () => newSession(f.dir) });
     const head = el('div', { className: 'folder' }, el('h2', { textContent: folderName(f.dir), title: f.dir }), add);
     if (f.error) return [head, el('p', { className: 'note error', textContent: 'Lufas is not responding. Close it and open it again.' })];
