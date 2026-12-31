@@ -150,7 +150,7 @@ The **Make video** and **Make music** buttons only show when Lufas finds a Comfy
 
 - **Video:** MiniMax H3 makes clips of 5 to 15 seconds from words, with sound, speech or music. Choose fast, or high quality, which is much slower. Its files are not downloaded by Lufas, and [its licence](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) does not allow using it in the US, EU, UK or South Korea.
 - **Stories:** a clip opens with all its scenes. Make the next one from its last picture, change the order, trim clips and join them into one video.
-- **What you asked for:** every video and song shows its words and settings. **Copy** them, or press **Use again** to change something and make a new one.
+- **What you asked for:** every video and song shows its words and settings, except joined videos. **Copy** them, or press **Use again** to change something and make a new one.
 - **References:** save a character, place, picture style or beat once, and pick it for new videos and songs. The AI gets its words, not its picture, so a character can still change a little.
 - **Music:** ACE-Step 1.5 makes songs of 30 seconds to 4 minutes from a style and your words. Press **Download** in the card to get a model (10 GB each, free).
 - **Going on from your own song:** Lufas keeps your part and the AI makes the rest. The new part can sound like another song with another singer.
