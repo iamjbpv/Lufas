@@ -835,10 +835,10 @@ async function makeVideo(req, res, action) {
   if (!fromUser(req)) return sendJson(res, 403, { error: "The AI's browser has Lufas open. Close that tab in the Browser column and try again." });
   try {
     const body = JSON.parse(await readBody(req, 40000)) || {};
-    if (action === 'make') {
+    if (action === 'make' || action === 'animate') {
       if (addModel.testing()) throw new Error('A new chat model is being tested on the graphics card. Try again in a minute.');
       if (musicMaker.active()) throw new Error('A song is being made. Wait until it is ready.');
-      videoMaker.make(body, readFolders());
+      await videoMaker[action](body, readFolders());
     }
     if (action === 'join') return sendJson(res, 200, { ...videoMaker.state(readFolders()), joined: await videoMaker.join(body, readFolders()), joining: false });
     if (action === 'trim') return sendJson(res, 200, { ...videoMaker.state(readFolders()), trimmed: await videoMaker.trim(body, readFolders()), joining: false });
@@ -988,7 +988,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && madeVideo) return sendMedia(req, res, artifacts.mediaFile(madeVideo[1]));
     const oneClip = /^\/api\/make-video\/clip\/([a-z0-9-]+)$/.exec(route);
     if (req.method === 'GET' && oneClip) return sendMedia(req, res, videoMaker.clip(oneClip[1]));
-    const videoAction = /^\/api\/make-video\/(make|join|trim|sort|folder|cancel|dismiss)$/.exec(route);
+    const watched = /^\/api\/make-video\/original\/([a-z0-9-]+)$/.exec(route);
+    if (req.method === 'GET' && watched) return await videoMaker.original(watched[1], readFolders()).then(facts => sendJson(res, 200, facts), error => sendJson(res, 400, { error: error.message }));
+    const videoAction = /^\/api\/make-video\/(make|animate|join|trim|sort|folder|cancel|dismiss)$/.exec(route);
     if (req.method === 'POST' && videoAction) return await makeVideo(req, res, videoAction[1]);
     if (req.method === 'GET' && route === '/api/references') return sendJson(res, 200, { references: references.list() });
     const refPicture = /^\/api\/references\/picture\/([0-9a-f]{8})$/.exec(route), refFile = refPicture && references.pictureFile(refPicture[1]);

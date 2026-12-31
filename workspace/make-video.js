@@ -1,7 +1,7 @@
 // The Make video button and its card above the message box. video-maker.js on the server does the work.
 'use strict';
 
-const makeVideo = { state: null, open: false, from: '', join: null, trim: null, error: '', drawn: '', draft: null, timer: 0 };
+const makeVideo = { state: null, open: false, from: '', join: null, trim: null, animate: null, error: '', drawn: '', draft: null, timer: 0 };
 const VIDEO_SHAPES = [['wide', 'Wide (16:9)'], ['tall', 'Tall (9:16)'], ['square', 'Square']];
 
 const NEW_VIDEO = { model: 'fast', seconds: 5, shape: 'wide', language: 'English', manner: 'aloud', name: '', prompt: '', speech: '', music: '', refs: [] };
@@ -30,7 +30,7 @@ function openMakeVideo(text, from = '') {
   const words = (text ?? $('prompt').value).trim();
   makeVideo.draft = { ...NEW_VIDEO, ...makeVideo.draft, ...(words && { prompt: words }) };
   makeVideo.from = from;
-  makeVideo.join = makeVideo.trim = null;
+  makeVideo.join = makeVideo.trim = makeVideo.animate = null;
   makeVideo.open = true;
   makeVideo.error = '';
   makeVideo.drawn = '';
@@ -39,7 +39,7 @@ function openMakeVideo(text, from = '') {
 }
 function closeMakeVideo() {
   makeVideo.open = false;
-  makeVideo.join = makeVideo.trim = null;
+  makeVideo.join = makeVideo.trim = makeVideo.animate = null;
   makeVideo.error = '';
   drawMakeVideo();
   $('makeVideo').focus();
@@ -149,11 +149,46 @@ function trimForm() {
   [button3d('Close', closeMakeVideo), button3d('Play this part', () => { video.currentTime = trim.start; playing = true; video.play(); }), save]);
 }
 
-function videoSetup() {
+const ANIMATE_SOUNDS = [['clip', 'From your clip'], ['new', 'New sounds, no words'], ['none', 'No sound']];
+function animateForm() {
+  const { state, animate } = makeVideo, { facts } = animate;
+  const words = el('textarea', { id: 'videoPrompt', rows: 5, value: animate.prompt, placeholder: 'What happens in the video: who, where, and what they do', oninput: () => { animate.prompt = words.value; } });
+  words.setAttribute('aria-label', 'What happens in the video');
+  const choice = (label, key, options) => {
+    const select = el('select', { onchange: () => { animate[key] = key === 'start' ? Number(select.value) : select.value; tell(); } }, ...options.map(([value, textContent]) => el('option', { value, textContent })));
+    select.value = String(animate[key]);
+    return el('label', {}, label, select);
+  };
+  const length = el('p', { className: 'small', role: 'status' });
+  const tell = () => {
+    const left = facts.seconds - animate.start, seconds = Math.min(facts.most, left);
+    length.textContent = left > facts.most ? `A new video is at most ${facts.most} seconds, so this makes ${videoClock(animate.start)} to ${videoClock(animate.start + facts.most)}.` : `The new video is ${videoLength(seconds)} long.`;
+  };
+  // Only a long video has a choice of where to start.
+  const starts = facts.seconds <= facts.most ? [] : [[0, 'The beginning'], ...facts.scenes.filter(s => s.from > 0 && facts.seconds - s.from >= 2).map(s => [s.from, `${videoClock(s.from)} ${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}`])];
+  if (starts.length && !starts.some(([at]) => at === animate.start)) starts.push([animate.start, videoClock(animate.start)]);
+  const start = button3d('Make video', async () => {
+    start.disabled = true;
+    const { id, style, prompt, sound, model, start: at } = animate;
+    if (await postVideo('animate', { id, style, prompt, sound, model, start: at })) {
+      closeMakeVideo();
+      refreshSessions();
+    } else start.disabled = false;
+  }, true);
+  tell();
+  return card3d(`Animated version of “${facts.name}”`, [...text3d('Follows your video scene by scene and draws it in a new style. Your original is not changed.'),
+    el('div', { className: 'videoChoices' }, choice('Style', 'style', facts.styles.map(name => [name, name])), choice('AI model', 'model', state.models.filter(m => ['fast', 'full'].includes(m.id)).map(m => [m.id, m.name])),
+      choice('Sound', 'sound', ANIMATE_SOUNDS.filter(([id]) => (id !== 'new' || state.sound) && (id !== 'clip' || facts.sound))), ...(starts.length ? [choice('Start at', 'start', starts)] : [])), words, length,
+    ...text3d('Made on this PC with MiniMax H3. It takes several minutes, and an AI on this PC cannot answer meanwhile.'),
+    el('p', { className: 'small' }, link3d('https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE', 'The licence'), ' does not allow using the model or its videos in the US, EU, UK or South Korea. A business video, such as an ad, needs a licence from MiniMax.'),
+  ], [button3d('Close', closeMakeVideo), start]);
+}
+
+function videoSetup(missing = makeVideo.state.missing) {
   const { state } = makeVideo;
   if (state.comfy) {
     return card3d('A file of the video AI is missing', [...text3d('Lufas found the video program, but it needs these files in its "models" folder:'),
-      el('ul', {}, ...state.missing.map(file => el('li', { textContent: file })))], [button3d('Close', closeMakeVideo), button3d('Check again', () => readMakeVideo().then(() => { makeVideo.drawn = ''; drawMakeVideo(); }), true)]);
+      el('ul', {}, ...missing.map(file => el('li', { textContent: file })))], [button3d('Close', closeMakeVideo), button3d('Check again', () => readMakeVideo().then(() => { makeVideo.drawn = ''; drawMakeVideo(); }), true)]);
   }
   const folder = el('input', { type: 'text', spellcheck: false, placeholder: 'C:\\Projects\\Kazoku' });
   folder.setAttribute('aria-label', 'Folder of Kazoku or ComfyUI');
@@ -163,9 +198,10 @@ function videoSetup() {
 }
 
 function videoJobCard(job) {
+  const again = job.remake && job.asked;
   if (job.status === 'failed') {
     return card3d('The video could not be made', text3d(job.error), [button3d('Close', () => postVideo('dismiss')),
-      button3d('Try again', async () => { if (await postVideo('dismiss')) { const again = job.asked ? { ...videoDraft(job.asked), name: job.name } : { ...makeVideo.draft, ...makeVideo.sent, prompt: job.prompt }; makeVideo.draft = again; openMakeVideo(again.prompt, (storyId !== MAKING && storyId) || job.from || ''); } }, true)]);
+      again ? button3d('Try again', () => openAnimate(job.remake.id, job.asked), true) : button3d('Try again', async () => { if (await postVideo('dismiss')) { const again = job.asked ? { ...videoDraft(job.asked), name: job.name } : { ...makeVideo.draft, ...makeVideo.sent, prompt: job.prompt }; makeVideo.draft = again; openMakeVideo(again.prompt, (storyId !== MAKING && storyId) || job.from || ''); } }, true)]);
   }
   if (job.status === 'done') {
     const video = el('video', { src: `/api/make-video/file/${job.media}`, controls: true, loop: true, preload: 'auto' });
@@ -173,7 +209,7 @@ function videoJobCard(job) {
     const save = button3d('Download', () => el('a', { href: video.src, download: `lufas-video-${job.id}.mp4` }).click());
     const openNew = async () => { await refreshArtifacts(); await openMadeVideo(job.artifact.id); $('videoPrompt')?.focus(); };
     return card3d('Your video is ready', [video, ...text3d(`Made in ${videoLength((job.ended - job.started) / 1000)}. It is also in your library.${job.silent ? ' It has no sound, because the files for sound are missing.' : ''}`)],
-      [button3d('Close', () => (storyId ? openNew() : postVideo('dismiss'))), save, button3d('Next scene', openNew, true)]);
+      [button3d('Close', () => (storyId ? openNew() : postVideo('dismiss'))), save, button3d(job.remake ? 'Next to the original' : 'Next scene', openNew, true)]);
   }
   const bar = el('progress', { id: 'videoBar', max: 1 });
   bar.setAttribute('aria-label', 'Progress of the video');
@@ -200,6 +236,7 @@ function drawMakeVideo() {
   const [key, make] = job && job.status !== 'cancelled' ? [`job ${job.id} ${videoWorking() ? 'working' : job.status}`, () => videoJobCard(job)]
     : !open ? ['', null]
       : makeVideo.join ? ['join', joinForm] : makeVideo.trim ? [`trim ${makeVideo.trim.id}`, trimForm]
+      : makeVideo.animate && state.comfy ? (state.missingToFollow.length ? [`setup ${state.missingToFollow}`, () => videoSetup(state.missingToFollow)] : [`animate ${makeVideo.animate.id}`, animateForm])
       : !state.comfy || state.missing.length ? [`setup ${state.comfy} ${state.missing}`, videoSetup] : [`form ${makeVideo.from}`, videoForm];
   // Only drawn again when it shows something else, so half a description is not lost and a video keeps playing.
   if (key !== makeVideo.drawn) {
@@ -300,7 +337,7 @@ function closeStory() {
   if (!storyId) return;
   storyId = '';
   makeVideo.open = false;
-  makeVideo.join = makeVideo.trim = null;
+  makeVideo.join = makeVideo.trim = makeVideo.animate = null;
   drawStory();
   drawMakeVideo();
 }
@@ -370,10 +407,11 @@ function drawStory() {
 
 // Only with a Lufas that can do it: this page can be newer than the program.
 function showVideoButtons(item) {
+  $('videoAnimate').hidden = !(item?.kind === 'video' && makeVideo.state?.follows);
   $('videoTrim').hidden = $('videoContinue').hidden = $('videoJoin').hidden = !(item && isMadeVideo(item) && makeVideo.state?.comfy && makeVideo.state.clips);
 }
 function openJoin(id) {
-  makeVideo.trim = null;
+  makeVideo.trim = makeVideo.animate = null;
   makeVideo.join = { clips: (stories().find(s => s.root === rootOf(id))?.scenes || []).map(a => a.id), name: '' };
   makeVideo.open = true;
   makeVideo.error = makeVideo.drawn = '';
@@ -389,8 +427,38 @@ async function withVideoCard(open) {
 $('videoContinue').onclick = async () => { await openMadeVideo(artifactId); $('videoPrompt')?.focus(); };
 $('videoJoin').onclick = async () => { const id = artifactId; await openMadeVideo(id); withVideoCard(() => openJoin(id)); };
 
+// A new version of a video that Lufas watched. asked: what was chosen the last time.
+async function openAnimate(id, asked, style) {
+  if (!makeVideo.state?.follows) return;
+  if (videoWorking()) { makeVideo.error = 'Another video is still being made. Wait until it is ready.'; drawMakeVideo(); return $('cardVideo').scrollIntoView({ block: 'nearest' }); }
+  let facts;
+  if (makeVideo.state.comfy) {
+    try {
+      const res = await fetch(`/api/make-video/original/${id}`);
+      facts = await res.json();
+      if (!res.ok) throw new Error(facts.error);
+    } catch (error) { makeVideo.error = error.message; drawMakeVideo(); return $('cardVideo').scrollIntoView({ block: 'nearest' }); }
+  }
+  withVideoCard(() => {
+    const before = asked?.remake;
+    makeVideo.join = makeVideo.trim = null;
+    makeVideo.animate = { id, facts, style: before?.style || (facts?.styles.includes(style) ? style : facts?.style), prompt: asked?.prompt || facts?.prompt || '', model: asked?.model || 'fast', start: before?.start || 0,
+      sound: before?.sound || (facts?.sound ? 'clip' : makeVideo.state.sound ? 'new' : 'none') };
+    makeVideo.open = true;
+    makeVideo.error = makeVideo.drawn = '';
+    drawMakeVideo();
+    $('cardVideo').scrollIntoView({ block: 'nearest' });
+  });
+}
+$('videoAnimate').onclick = () => openAnimate(artifactId);
+// "Make video" on the page of a watched video. The page may only open the card: the user starts the video there.
+addEventListener('message', event => {
+  if (event.source !== $('artifactFrame').contentWindow || typeof event.data?.animate !== 'string') return;
+  if (artifactData?.find(a => a.id === artifactId)?.kind === 'video') openAnimate(artifactId, null, event.data.animate);
+});
+
 function openTrim(id) {
-  makeVideo.join = null;
+  makeVideo.join = makeVideo.animate = null;
   makeVideo.trim = { id, start: 0, end: 0 };
   makeVideo.open = true;
   makeVideo.error = makeVideo.drawn = '';

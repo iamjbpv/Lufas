@@ -39,7 +39,9 @@ section { padding: 14px 16px 16px; border-top: 1px solid var(--line); }
 h2 { margin: 0; font-size: 15px; font-weight: 600; }
 #styles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 #styles h2 { flex: 1; }
-#styles button, #copy { height: 34px; padding: 0 12px; }
+#styles button, #copy, #make { height: 34px; padding: 0 12px; }
+#make { border-color: transparent; background: #6d55e8; color: #fff; font-weight: 600; }
+#make:hover { background: #5b43d6; }
 #styles button[aria-pressed="true"] { border-color: var(--accent); background: var(--picked); }
 #prompt { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--stage); font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 #unsure { margin: 0 16px 16px; padding: 12px 14px; border: 1px solid var(--warn-line); border-radius: 12px; background: var(--warn-bg); font-size: 13.5px; }
@@ -55,6 +57,7 @@ h2 { margin: 0; font-size: 15px; font-weight: 600; }
 <section id="remake" hidden>
   <div id="styles"><h2>Animated version</h2></div>
   <p id="prompt"></p>
+  <button type="button" id="make" hidden>Make video</button>
   <button type="button" id="copy">Copy prompt</button>
 </section>
 <div id="unsure" hidden><h2>Not checked</h2><ul></ul></div>
@@ -122,13 +125,18 @@ if (data.prompt) {
     $('styles').append(choice);
     return { style, choice };
   });
+  let picked;
   const pick = wanted => {
+    picked = wanted;
     for (const { style, choice } of choices) choice.setAttribute('aria-pressed', style === wanted);
     // When the AI named a style in the prompt after all, it becomes the chosen one.
     const told = data.prompt.replace(/\b(?:anime|comic[- ]book|(?:3D )?cartoon)\b/gi, wanted.name.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()));
     $('prompt').textContent = `${wanted.look} ${told} Keep the camera and the timing of the original video.`;
   };
   pick(STYLES.find(s => s.name === data.style) || STYLES[0]);
+  // Lufas opens its card for this. A page that was downloaded has no Lufas around it.
+  $('make').hidden = parent === window;
+  $('make').onclick = () => parent.postMessage({ animate: picked.name }, '*');
   $('copy').onclick = () => {
     const range = document.createRange(), chosen = getSelection();
     range.selectNodeContents($('prompt'));

@@ -181,6 +181,7 @@ function videoDraft(asked) {
 async function useVideoAgain(id, asked) {
   if (videoWorking()) { makeVideo.error = 'Another video is still being made. Press Use again when it is ready.'; drawMakeVideo(); return $('cardVideo').scrollIntoView({ block: 'nearest' }); }
   if (videoJob() && !await postVideo('dismiss')) return;
+  if (asked.remake) return openAnimate(asked.remake.id, asked);
   const from = madeVideos().find(a => a.id === id)?.made?.from;
   // A next scene starts again from the clip before it.
   if (from && madeVideos().some(a => a.id === from)) await openMadeVideo(from); else await newVideo();
@@ -209,6 +210,7 @@ function askedPanel(kind, asked, id = '') {
   const video = kind === 'video', used = asked.refs || [], capital = word => word && word[0].toUpperCase() + word.slice(1);
   const parts = (video ? [['Description', asked.prompt], ['Spoken words', asked.speech], ['Music', asked.music]] : [['Style', asked.style], ['Words', asked.lyrics]]).filter(([, text]) => text);
   const facts = asked.old ? [] : [['Length', video ? `${asked.seconds} seconds` : songLength(asked.seconds)],
+    ...(video && asked.remake ? [['Made from', asked.remake.name], ['Style', asked.remake.style], ['Sound', Object.fromEntries(ANIMATE_SOUNDS)[asked.remake.sound]]] : []),
     ...(video ? [['Shape', Object.fromEntries(VIDEO_SHAPES)[asked.shape]], ...(asked.speech ? [['Language', asked.language], ['Spoken', asked.thoughts ? 'As thoughts' : 'Aloud']] : [])]
       : [...(asked.start ? [['Started from', asked.start]] : [['Speed', capital(asked.speed)], ['Mood', asked.mood === 'serious' ? 'Sad or serious' : 'Bright']]), ...(asked.lyrics ? [['Language', asked.language]] : [])]), ['AI model', asked.modelName]];
   const copy = el('button', { type: 'button', textContent: 'Copy', onclick: async () => {

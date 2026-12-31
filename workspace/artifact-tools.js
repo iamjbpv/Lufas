@@ -302,7 +302,7 @@ function showVideo(input) {
   scenes.slice(0, -1).forEach((scene, n) => { const next = scenes[n + 1].from; if (next > scene.from && Math.abs(next - scene.to) < 1) scene.to = next; });
   const made = artifacts.video({ id: input.id, title: input.title, file, scenes, prompt: line(input.prompt), style: input.style, unsure: list(input.not_checked).map(line).filter(Boolean) });
   return `Version ${made.version} of "${made.title}" is now shown to the user: the video with ${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'} up to ${clock(scenes.at(-1).to)}${input.prompt ? ', and the prompt with a choice of styles' : ''}. `
-    + `You do not need to test this page. Now answer in 2 to 4 sentences: what the video is, and what was not checked. Do not repeat the scenes or the prompt. Artifact id: ${made.id}`;
+    + `Below the prompt, the user can press "Make video" to have Lufas make the animated version on this PC. Only the user can start it. You do not need to test this page. Now answer in 2 to 4 sentences: what the video is, and what was not checked. Do not repeat the scenes or the prompt. Artifact id: ${made.id}`;
 }
 
 async function savePdf({ id, version }) {
