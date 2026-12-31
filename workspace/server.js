@@ -272,6 +272,7 @@ function sendMedia(req, res, found) {
     'Content-Length': to - from + 1,
     'Accept-Ranges': 'bytes',
     ...part && { 'Content-Range': `bytes ${from}-${to}/${size}` },
+    ...found.saveAs && { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(found.saveAs).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}` },
     'Cache-Control': 'max-age=3600',
     'X-Content-Type-Options': 'nosniff',
   });
@@ -327,6 +328,13 @@ const artifactServer = http.createServer((req, res) => {
   if (match[1] === 'print') return res.end(`${artifacts.withMedia(artifacts.withModel(match[2], html), `http://${ARTIFACT_HOST}/media/`)}\n<script>${fs.readFileSync(path.join(__dirname, 'print-page.js'), 'utf8')}</script>`); // for pdf.js
   res.end(view ? fs.readFileSync(path.join(__dirname, 'viewer.html')) : withHelper(artifacts.withMedia(artifacts.withModel(match[2], html), `http://${ARTIFACT_HOST}/media/`)));
 });
+
+// A video or song that Lufas made is downloaded as the file itself, with its own name.
+function madeFile(id, version) {
+  const meta = artifacts.readMeta(id), [, kind, title] = (!meta?.kind && /^(Video|Song): (.*)$/.exec(meta?.title || '')) || [];
+  const name = kind && /<(?:video|audio)\b[^>]*? src="media:([0-9a-f]{12}\.[a-z0-9]{3,4})"/.exec(artifacts.readHtml(id, version) || '')?.[1], found = name && artifacts.mediaFile(name);
+  return found ? { ...found, saveAs: `${title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '') || kind}.${name.split('.')[1]}` } : null;
+}
 
 // A downloaded page carries its own copy of three.js and the 3D file reader, so it works anywhere.
 function sendPage(res, html, name) {
@@ -960,7 +968,11 @@ const server = http.createServer(async (req, res) => {
       return found ? sendJson(res, 200, found) : sendJson(res, 404, { error: 'Plan not found' });
     }
     const download = /^\/api\/artifacts\/([a-z0-9-]+)\/(\d{1,6})$/.exec(route);
-    if (req.method === 'GET' && download) return downloadArtifact(res, download[1], Number(download[2]));
+    if (req.method === 'GET' && download) {
+      const made = madeFile(download[1], Number(download[2]));
+      if (made) return sendMedia(req, res, made);
+      return downloadArtifact(res, download[1], Number(download[2]));
+    }
     const printed = /^\/api\/artifacts\/([a-z0-9-]+)\/(\d{1,6})\/pdf$/.exec(route);
     if (req.method === 'GET' && printed) return await downloadPdf(res, printed[1], Number(printed[2]));
     if (req.method === 'POST' && route === '/api/artifacts/pdf') return await savePdf(req, res);
