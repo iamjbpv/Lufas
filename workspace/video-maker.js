@@ -385,6 +385,16 @@ const inStyle = (prompt, style) => prompt.replace(/\b(?:anime|comic[- ]book|(?:3
 const followPrompt = ({ prompt, remake }) => [`integrated_multimodal_description: [Shot 1] Redraw <Video 1> as an animation, shot for shot: the same people, places, objects, actions, camera moves, cuts and timing as in <Video 1>, in a completely new look. ${STYLES[remake.style]} ${inStyle(prompt, remake.style)}`,
   'overall_soundscape: Natural ambient audio that matches the scene.'].join('\n');
 
+// The sound program makes up voices when its words are about people, or even when they say "no speech". So it gets only
+// the line about the sound, when there is one, without the parts that say what must not be heard.
+const NOT_HEARD = 'speech, talking, human voice, whispering, mumbling, chatter, crying, singing, music, voiceover, narration';
+const SOUND_LINE = /(?:^|\n)[ \t]*(?:overall_soundscape|audio|sounds?|sound effects)[ \t]*:[ \t]*([^\n]+)/i;
+function soundWords(prompt) {
+  const line = SOUND_LINE.exec(prompt)?.[1] || prompt;
+  const parts = line.split(/(?<=[.!?])\s+/).map(part => part.split(/,\s*/).filter(bit => !/^(?:and )?(?:no|without|never)\b/i.test(bit)).join(', ').replace(/[,\s]+$/, '')).filter(Boolean);
+  return parts.join(' ') || 'Natural ambient sound that fits the scene.';
+}
+
 // own: the file with which the video AI makes the sound too. sound: the other program does.
 function steps(mine, { own, sound }) {
   const { id, seconds, shape, remake } = mine, prompt = references.addTo(mine.prompt, mine.asked.refs);
@@ -418,7 +428,8 @@ function steps(mine, { own, sound }) {
     } : sound && {
       20: node('MMAudioModelLoader', { mmaudio_model: name(SOUND.model), base_precision: 'fp16' }),
       21: node('MMAudioFeatureUtilsLoader', { vae_model: name(SOUND.vae), synchformer_model: name(SOUND.sync), clip_model: name(SOUND.clip), mode: '44k', precision: 'fp16' }),
-      22: node('MMAudioSampler', { mmaudio_model: ['20', 0], feature_utils: ['21', 0], duration: Math.round(length / FPS * 100) / 100, steps: 25, cfg: 4.5, seed, prompt, negative_prompt: 'music, voiceover, narration', mask_away_clip: false, force_offload: true, images: ['13', 0] }),
+      22: node('MMAudioSampler', { mmaudio_model: ['20', 0], feature_utils: ['21', 0], duration: Math.round(length / FPS * 100) / 100, steps: 25, cfg: 4.5, seed, prompt: soundWords(mine.prompt), negative_prompt: NOT_HEARD, mask_away_clip: SOUND_LINE.test(mine.prompt), // with words about the sound it only needs the timing of the pictures, not who is in them
+        force_offload: true, images: ['13', 0] }),
     }),
   };
 }
