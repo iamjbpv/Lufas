@@ -114,11 +114,11 @@ const voiceFile = comfy => VOICE.models.find(file => isForComfy(path.join(comfy,
 function state(folders) {
   const comfy = findComfy(folders);
   return {
-    comfy, models: Object.entries(allModels(comfy)).map(([id, { name }]) => ({ id, name })), clips: true, trims: true, joining, seconds: SECONDS, languages: LANGUAGES, voice: Boolean(comfy && voiceFile(comfy)) && has(comfy, VOICE.turbo),
+    comfy, models: Object.entries(allModels(comfy)).map(([id, { name }]) => ({ id, name })), clips: true, trims: true, newScenes: true, joining, seconds: SECONDS, languages: LANGUAGES, voice: Boolean(comfy && voiceFile(comfy)) && has(comfy, VOICE.turbo),
     missing: comfy ? Object.values(FILES).filter(file => !has(comfy, file)) : [],
     follows: true, missingToFollow: comfy ? [FOLLOW.model, FOLLOW.turbo, FILES.words, FILES.pictures].filter(file => !has(comfy, file)) : [],
     sound: Boolean(comfy) && Object.values(SOUND).every(file => has(comfy, file)),
-    job: job && { id: job.id, name: job.name, from: job.from, prompt: job.prompt, asked: job.asked, seconds: job.seconds, status: job.status, step: job.step, part: job.part, started: job.started, ended: job.ended, error: job.error, artifact: job.artifact, media: job.media, silent: job.silent, remake: job.remake || null },
+    job: job && { id: job.id, name: job.name, from: job.from, after: job.after, prompt: job.prompt, asked: job.asked, seconds: job.seconds, status: job.status, step: job.step, part: job.part, started: job.started, ended: job.ended, error: job.error, artifact: job.artifact, media: job.media, silent: job.silent, remake: job.remake || null },
   };
 }
 
@@ -202,16 +202,16 @@ async function trim({ id, start, end } = {}, folders = []) {
   }
 }
 
-// Puts the last picture of the clip in ComfyUI, and takes its shape, so both clips fit together.
+// Takes the shape of the clip before, so both clips fit together. A clip that goes on from it also gets its last picture.
 async function startPicture(mine, dir) {
   const at = path.join(models3d.DIR, 'jobs', `start-${mine.id}.png`);
   fs.mkdirSync(path.dirname(at), { recursive: true });
   try {
-    mine.step = 'Reading the last picture';
-    const { width, height } = await clipsTool(dir, ['last', clip(mine.from).file, at]);
+    mine.step = mine.from ? 'Reading the last picture' : 'Reading the clip before it';
+    const { width, height } = await clipsTool(dir, ['last', clip(mine.from || mine.after).file, at]);
     mine.shape = nearestShape(width, height);
     if (width % 32 === 0 && height % 32 === 0) mine.size = [width, height]; // an animated version can have a shape of its own
-    mine.picture = await upload(at, 'image/png', `lufas-start-${mine.id}.png`, 'The video program did not take the picture to start from.');
+    if (mine.from) mine.picture = await upload(at, 'image/png', `lufas-start-${mine.id}.png`, 'The video program did not take the picture to start from.');
   } finally { fs.rmSync(at, { force: true }); }
 }
 
@@ -535,7 +535,7 @@ async function keep(mine, file) {
   fs.writeFileSync(at, Buffer.from(await res.arrayBuffer()));
   try {
     // The library makes its own copy.
-    const made = artifacts.create(`Video: ${mine.name}`, mine.remake ? comparePage(at, mine) : page(at, mine.prompt), { made: { ...(mine.from && { from: mine.from }), asked: { ...mine.asked, shape: mine.shape } } });
+    const made = artifacts.create(`Video: ${mine.name}`, mine.remake ? comparePage(at, mine) : page(at, mine.prompt), { made: { ...(mine.from && { from: mine.from }), ...(mine.after && { after: mine.after }), asked: { ...mine.asked, shape: mine.shape } } });
     mine.media = /media:([0-9a-f]{12}\.mp4)/.exec(artifacts.readHtml(made.id, made.version))?.[1] || null;
     mine.artifact = { id: made.id, version: made.version };
   } finally { fs.rmSync(at, { force: true }); }
@@ -549,7 +549,7 @@ async function run(mine, dir, audio) {
     mine.status = 'making';
     await startProgram(dir, mine);
     if (mine.status !== 'making') return;
-    if (mine.from) await startPicture(mine, dir);
+    if (mine.from || mine.after) await startPicture(mine, dir);
     if (mine.remake) await giveVideo(mine, dir);
     if (mine.status !== 'making') return;
     mine.step = 'Loading the video AI';
@@ -591,12 +591,14 @@ async function drop(mine) {
 const active = () => Boolean(job && (ACTIVE.includes(job.status) || job.card));
 const cardTaken = () => Boolean(job?.card);
 
-function make({ model = 'fast', name, prompt, seconds, shape, speech, language = 'English', thoughts, music, from, refs } = {}, folders = []) {
+// from: the clip whose last picture it starts with. after: the clip before it in the story, for a new scene with a picture of its own.
+function make({ model = 'fast', name, prompt, seconds, shape, speech, language = 'English', thoughts, music, from, after, refs } = {}, folders = []) {
   if (active()) throw new Error('Another video is still being made. Wait until it is ready, or press Cancel.');
   if (models3d.active()) throw new Error('A 3D model is being made. Wait until it is ready.');
   prompt = String(prompt || '').trim();
   if (!prompt) throw new Error(from ? 'Describe what happens next.' : 'Describe the video first.');
-  if (from) clip(from); // it must still be there
+  if (from) after = '';
+  if (from || after) clip(from || after); // it must still be there
   if (prompt.length > 6000) throw new Error('This description is too long. Use at most 6000 characters.');
   if (!SECONDS.includes(seconds) || !Object.hasOwn(SHAPES, shape)) throw new Error('Choose a length and a shape.');
   if (!LANGUAGES.includes(language)) throw new Error('Choose a language from the list.');
@@ -616,7 +618,7 @@ function make({ model = 'fast', name, prompt, seconds, shape, speech, language =
   // Many descriptions start with the same words about the style, so what is said tells the videos apart better.
   name = (String(name || '').trim() || lines[0]?.words || prompt).replace(/\s+/g, ' ').slice(0, 60);
   const asked = { prompt, speech: String(speech || '').trim().slice(0, 3000), music: ownMusic, language, thoughts: thoughts === true, seconds, shape, model, modelName: ai.name, refs: used };
-  job = { ai, asked, name, from: from || null, picture: '', lines, language, thoughts: thoughts === true, music, id: crypto.randomBytes(4).toString('hex'), prompt, seconds, shape, status: 'waiting', step: 'Starting', part: null, started: Date.now(), ended: 0, error: null, artifact: null, media: null, silent: !own && !sound, order: '', card: false };
+  job = { ai, asked, name, from: from || null, after: after || null, picture: '', lines, language, thoughts: thoughts === true, music, id: crypto.randomBytes(4).toString('hex'), prompt, seconds, shape, status: 'waiting', step: 'Starting', part: null, started: Date.now(), ended: 0, error: null, artifact: null, media: null, silent: !own && !sound, order: '', card: false };
   run(job, dir, { own: own && voiceFile(dir), sound });
 }
 

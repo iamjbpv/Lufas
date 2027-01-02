@@ -182,10 +182,10 @@ async function useVideoAgain(id, asked) {
   if (videoWorking()) { makeVideo.error = 'Another video is still being made. Press Use again when it is ready.'; drawMakeVideo(); return $('cardVideo').scrollIntoView({ block: 'nearest' }); }
   if (videoJob() && !await postVideo('dismiss')) return;
   if (asked.remake) return openAnimate(asked.remake.id, asked);
-  const from = madeVideos().find(a => a.id === id)?.made?.from;
-  // A next scene starts again from the clip before it.
+  const made = madeVideos().find(a => a.id === id)?.made, from = made?.from || made?.after;
+  // A next scene goes in the same story again.
   if (from && madeVideos().some(a => a.id === from)) await openMadeVideo(from); else await newVideo();
-  makeVideo.draft = videoDraft(asked);
+  makeVideo.draft = { ...videoDraft(asked), starts: made?.after ? 'new' : 'last' };
   makeVideo.drawn = '';
   drawMakeVideo();
   $('cardVideo').scrollIntoView({ block: 'nearest' });

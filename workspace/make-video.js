@@ -4,7 +4,7 @@
 const makeVideo = { state: null, open: false, from: '', join: null, trim: null, animate: null, error: '', drawn: '', draft: null, timer: 0 };
 const VIDEO_SHAPES = [['wide', 'Wide (16:9)'], ['tall', 'Tall (9:16)'], ['square', 'Square']];
 
-const NEW_VIDEO = { model: 'fast', seconds: 5, shape: 'wide', language: 'English', manner: 'aloud', name: '', prompt: '', speech: '', music: '', refs: [] };
+const NEW_VIDEO = { model: 'fast', seconds: 5, shape: 'wide', language: 'English', manner: 'aloud', name: '', prompt: '', speech: '', music: '', starts: 'last', refs: [] };
 
 const videoJob = () => makeVideo.state?.job;
 const videoWorking = () => ['waiting', 'making'].includes(videoJob()?.status);
@@ -61,10 +61,20 @@ function videoForm() {
     select.value = String(draft[key]);
     return el('label', {}, label, select);
   };
+  // A next scene goes on from the last picture, or is a new picture in the same story.
+  const startsText = el('p'), sayStart = () => {
+    const fresh = state.newScenes && draft.starts === 'new';
+    startsText.textContent = fresh ? `A new place or time, in the same story as "${videoName(from)}" and with the same shape. Keep the same references, so the people stay the same.`
+      : `Starts with the last picture of "${videoName(from)}", so the people and the place stay the same.`;
+    prompt.placeholder = fresh ? 'Describe the new scene: who, where, what happens, and how the camera moves' : 'What happens next? Describe new people, and how the camera moves';
+  };
+  const starts = from && state.newScenes ? choice('Starts with', 'starts', [['last', 'The last picture'], ['new', 'A new scene']]) : null;
+  starts?.querySelector('select').addEventListener('change', sayStart);
+  if (from) sayStart();
   const start = button3d('Make video', async () => {
     start.disabled = true;
     const { model, prompt: words, seconds, shape, language, manner } = draft;
-    if (await postVideo('make', { ...(from && { from }), ...(state.models && { model }), name: draft.name, prompt: words, seconds, shape, language, thoughts: manner === 'thoughts', speech: draft.speech, music: draft.music, ...(refs.ready && { refs: draft.refs }) })) {
+    if (await postVideo('make', { ...(from && (starts && draft.starts === 'new' ? { after: from } : { from })), ...(state.models && { model }), name: draft.name, prompt: words, seconds, shape, language, thoughts: manner === 'thoughts', speech: draft.speech, music: draft.music, ...(refs.ready && { refs: draft.refs }) })) {
       if ($('prompt').value.trim() === words?.trim()) { $('prompt').value = ''; fitPrompt(); }
       makeVideo.sent = { ...draft }; // for Try again
       Object.assign(draft, { name: '', prompt: '', speech: '' }); // the next video is another one
@@ -73,7 +83,7 @@ function videoForm() {
       refreshSessions();
     } else start.disabled = false;
   }, true);
-  return card3d(from ? 'What happens next?' : 'Make a video', [...(from ? text3d(`Starts with the last picture of "${videoName(from)}", so the people and the place stay the same.`) : []),
+  return card3d(from ? 'What happens next?' : 'Make a video', [...(starts ? [el('div', { className: 'videoChoices' }, starts)] : []), ...(from ? [startsText] : []),
     ...(state.models ? [el('div', { className: 'videoChoices' }, choice('AI model', 'model', state.models.map(m => [m.id, m.name])))] : []), prompt,
     ...refPicker(draft, ['character', 'place', 'style', ...(state.voice ? ['beat'] : [])]),
     el('div', { className: 'videoChoices' }, choice('Length', 'seconds', state.seconds.map(s => [s, `${s} seconds`])), ...(from ? [] : [choice('Shape', 'shape', VIDEO_SHAPES)]), el('label', {}, 'Name', name)),
@@ -201,7 +211,7 @@ function videoJobCard(job) {
   const again = job.remake && job.asked;
   if (job.status === 'failed') {
     return card3d('The video could not be made', text3d(job.error), [button3d('Close', () => postVideo('dismiss')),
-      again ? button3d('Try again', () => openAnimate(job.remake.id, job.asked), true) : button3d('Try again', async () => { if (await postVideo('dismiss')) { const again = job.asked ? { ...videoDraft(job.asked), name: job.name } : { ...makeVideo.draft, ...makeVideo.sent, prompt: job.prompt }; makeVideo.draft = again; openMakeVideo(again.prompt, (storyId !== MAKING && storyId) || job.from || ''); } }, true)]);
+      again ? button3d('Try again', () => openAnimate(job.remake.id, job.asked), true) : button3d('Try again', async () => { if (await postVideo('dismiss')) { const again = job.asked ? { ...videoDraft(job.asked), name: job.name, starts: job.after ? 'new' : 'last' } : { ...makeVideo.draft, ...makeVideo.sent, prompt: job.prompt }; makeVideo.draft = again; openMakeVideo(again.prompt, (storyId !== MAKING && storyId) || jobBefore(job) || ''); } }, true)]);
   }
   if (job.status === 'done') {
     const video = el('video', { src: `/api/make-video/file/${job.media}`, controls: true, loop: true, preload: 'auto' });
@@ -226,7 +236,7 @@ function drawMakeVideo() {
   // A story always has the box for its next scene.
   if (storyId && storyId !== MAKING && state.comfy && state.clips && !makeVideo.open) {
     makeVideo.open = true;
-    if (makeVideo.from !== storyId) makeVideo.draft = { ...makeVideo.draft, prompt: '', speech: '', name: '' };
+    if (makeVideo.from !== storyId) makeVideo.draft = { ...makeVideo.draft, prompt: '', speech: '', name: '', starts: 'last' };
     makeVideo.from = storyId;
     makeVideo.draft = { ...NEW_VIDEO, ...makeVideo.draft };
   }
@@ -261,7 +271,7 @@ const SHOWN_VIDEOS = 6;
 const madeVideos = () => (artifactData || []).filter(isMadeVideo);
 const videoName = id => ((artifactData || []).find(a => a.id === id)?.title || 'the clip').replace(/^Video: /, '');
 
-/* A story: a first video and everything that goes on from it. It opens in the middle, like a chat. */
+/* A story: a first video and everything that comes after it. It opens in the middle, like a chat. */
 
 let storyId = ''; // the scene that is open, or '' when the middle shows a chat
 let drawnStory = '';
@@ -271,13 +281,14 @@ function rootOf(id) {
   const been = new Set();
   for (let at = id; ;) {
     been.add(at);
-    const made = madeVideos().find(a => a.id === at)?.made, before = made?.from || made?.parts?.[0];
+    const made = madeVideos().find(a => a.id === at)?.made, before = made?.from || made?.after || made?.parts?.[0];
     if (!before || been.has(before) || !madeVideos().some(a => a.id === before)) return at;
     at = before;
   }
 }
-// The story that the video in progress goes on from, or ''.
-const workingStory = () => (videoWorking() && videoJob().from && madeVideos().some(a => a.id === videoJob().from) ? rootOf(videoJob().from) : '');
+const jobBefore = job => job?.from || job?.after || '';
+// The story that the video in progress belongs to, or ''.
+const workingStory = () => (videoWorking() && madeVideos().some(a => a.id === jobBefore(videoJob())) ? rootOf(jobBefore(videoJob())) : '');
 const isFilm = a => Boolean(a.made?.parts);
 // Newest story first. Its scenes are in the user's order, and new ones come last.
 function stories() {
@@ -354,7 +365,7 @@ function drawVideoJob() {
   drawnStory = key;
   $('story').replaceChildren(el('h1', { textContent: job.name }),
     el('p', { textContent: videoWorking() ? `This video of ${job.seconds} seconds is being made. It opens here when it is ready. You can go on with something else meanwhile.` : 'This video was not made.' }),
-    ...(job.from ? [el('button', { type: 'button', textContent: `Open the clip before it: ${videoName(job.from)}`, onclick: () => openMadeVideo(job.from) })] : []),
+    ...(jobBefore(job) ? [el('button', { type: 'button', textContent: `Open the clip before it: ${videoName(jobBefore(job))}`, onclick: () => openMadeVideo(jobBefore(job)) })] : []),
     el('div', { className: 'described' }, ...askedPanel('video', job.asked || { prompt: job.prompt, old: true })));
 }
 
